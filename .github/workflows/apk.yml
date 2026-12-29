@@ -8,6 +8,8 @@ jobs:
         with: { submodules: recursive }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
+      - uses: actions/cache@v4
+        with: { path: ~/.android/debug.keystore, key: hub-debug-ks-v1 }
       - name: Them man hinh 6 o
         run: |
           cat > patch.py <<'PY'
@@ -25,6 +27,30 @@ jobs:
                   print('pause removed:', p)
               if new != s: f.write_text(new)
           assert n, 'Khong tim thay cho mo game'
+          c = root/'java/javax/microedition/io/Connector.java'
+          def guard(g):
+              kind, arg = g.group(2), g.group(3)
+              if kind == 'open':
+                  body = f'if (hub.Net.active()) {{ if ({arg}.startsWith("socket://")) return hub.Net.open({arg}); hub.Net.check({arg}); }}'
+              else:
+                  body = f'hub.Net.check({arg});'
+              return g.group(1) + '\n' + body
+          s, k = re.subn(r'(public\s+static\s+[\w.]+\s+(open\w*)\s*\(\s*String\s+(\w+)[^)]*\)[^{;]*\{)', guard, c.read_text())
+          assert k, 'Khong va duoc Connector'
+          c.write_text(s)
+          print('connector', k)
+          rs = root/'java/javax/microedition/rms/RecordStore.java'
+          assert rs.exists(), 'Khong thay RecordStore: ' + str([str(f) for f in root.rglob('*Record*')])
+          s = rs.read_text()
+          s, a = re.subn(r'(static\s+[\w.]+\s+(?:openRecordStore|deleteRecordStore)\s*\(\s*String\s+(\w+)[^)]*\)[^{;]*\{)',
+              lambda g: g.group(1) + f'\n{g.group(2)} = hub.Net.tag({g.group(2)});', s)
+          h = re.search(r'public\s+static\s+String\s*\[\]\s*listRecordStores\s*\(\s*\)([^{;]*)\{', s)
+          assert a and h, 'Khong va duoc RecordStore'
+          s = s[:h.start()] + h.group(0).replace('listRecordStores', 'listRecordStoresAll') + s[h.end():]
+          end = s.rindex('}')
+          s = s[:end] + 'public static String[] listRecordStores()' + h.group(1) + '{ return hub.Net.mine(listRecordStoresAll()); }\n' + s[end:]
+          rs.write_text(s)
+          print('rms', a)
           m = root/'AndroidManifest.xml'
           x = m.read_text()
           tag = re.search(r'<activity\b[^>]*?MicroActivity"[^>]*?>', x, re.S).group(0).rstrip('>').rstrip('/')
@@ -39,6 +65,103 @@ jobs:
           PY
           python3 patch.py
           mkdir -p app/src/main/java/hub
+          cat > app/src/main/java/hub/Net.java <<'EOF'
+          package hub;
+          import java.io.*; import java.net.*; import java.util.Base64;
+          import javax.microedition.io.SocketConnection;
+
+          /** Static này riêng cho từng slot vì mỗi slot một ClassLoader. */
+          public final class Net {
+            static File file; // Tab gan khi khoi dong; moi tab la mot process rieng
+            static String host, user, pass; static int port; static boolean socks;
+
+            static String prefix() {
+              if (file == null || file.getName().endsWith("_T1")) return ""; // Tab 1 giu du lieu cu
+              return "~" + file.getName().substring(file.getName().length() - 2) + "~";
+            }
+            public static String tag(String n) {
+              return n == null || n.startsWith(prefix()) ? n : prefix() + n;
+            }
+            public static String[] mine(String[] all) {
+              if (all == null) return null;
+              String p = prefix();
+              java.util.ArrayList<String> out = new java.util.ArrayList<>();
+              for (String n : all)
+                if (p.isEmpty() ? !n.matches("~T\\d~.*") : n.startsWith(p)) out.add(p.isEmpty() ? n : n.substring(p.length()));
+              return out.isEmpty() ? null : out.toArray(new String[0]);
+            }
+            public static boolean active() {
+              if (file == null || !file.exists()) return false;
+              try (BufferedReader r = new BufferedReader(new FileReader(file))) {
+                String[] c = r.readLine().split(":", 5);
+                socks = c[0].equals("socks"); host = c[1]; port = Integer.parseInt(c[2]);
+                user = c.length > 3 ? c[3] : ""; pass = c.length > 4 ? c[4] : "";
+              } catch (Exception e) { host = ""; } // cau hinh sai thi chan, khong di thang
+              return true;
+            }
+            public static void check(String url) throws IOException {
+              if (active() && url.matches("(?i)(socket|ssl|http|https|datagram|udp|serversocket):.*"))
+                throw new IOException("Proxy: giao thuc chua ho tro");
+            }
+            public static SocketConnection open(String url) throws IOException {
+              URI u = URI.create(url);
+              if (u.getHost() == null || u.getPort() < 0) throw new IOException("URL khong ho tro");
+              return new Conn(tunnel(u.getHost(), u.getPort()));
+            }
+            static Socket tunnel(String h, int p) throws IOException {
+              if (host == null || host.isEmpty()) throw new IOException("Chưa cấu hình proxy"); // fail-closed
+              Socket s = new Socket();
+              try {
+                s.connect(new InetSocketAddress(host, port), 15000); s.setSoTimeout(15000);
+                DataInputStream in = new DataInputStream(s.getInputStream());
+                OutputStream out = s.getOutputStream();
+                if (socks) socks5(in, out, h, p); else http(in, out, h, p);
+                s.setSoTimeout(0); return s;
+              } catch (IOException e) { s.close(); throw e; }
+            }
+            static void socks5(DataInputStream in, OutputStream out, String h, int p) throws IOException {
+              boolean auth = !user.isEmpty();
+              out.write(new byte[]{5, 1, (byte)(auth ? 2 : 0)});
+              if (in.readByte() != 5 || in.readByte() != (auth ? 2 : 0)) throw new IOException("SOCKS method");
+              if (auth) {
+                byte[] u = user.getBytes("UTF-8"), w = pass.getBytes("UTF-8");
+                ByteArrayOutputStream b = new ByteArrayOutputStream();
+                b.write(1); b.write(u.length); b.write(u); b.write(w.length); b.write(w); out.write(b.toByteArray());
+                in.readByte(); if (in.readByte() != 0) throw new IOException("Sai user/pass");
+              }
+              byte[] d = h.getBytes("US-ASCII"); // proxy phân giải DNS
+              ByteArrayOutputStream b = new ByteArrayOutputStream();
+              b.write(new byte[]{5, 1, 0, 3}); b.write(d.length); b.write(d); b.write(p >> 8); b.write(p); out.write(b.toByteArray());
+              byte[] r = new byte[4]; in.readFully(r);
+              if (r[1] != 0) throw new IOException("SOCKS lỗi " + r[1]);
+              int n = r[3] == 1 ? 4 : r[3] == 4 ? 16 : in.readUnsignedByte();
+              in.readFully(new byte[n + 2]);
+            }
+            static void http(DataInputStream in, OutputStream out, String h, int p) throws IOException {
+              String q = "CONNECT " + h + ":" + p + " HTTP/1.1\r\nHost: " + h + ":" + p + "\r\n";
+              if (!user.isEmpty()) q += "Proxy-Authorization: Basic "
+                  + Base64.getEncoder().encodeToString((user + ":" + pass).getBytes("UTF-8")) + "\r\n";
+              out.write((q + "\r\n").getBytes("UTF-8"));
+              String status = in.readLine();
+              if (status == null || !status.matches("HTTP/1\\.\\d 200.*")) throw new IOException("Proxy: " + status);
+              String l; while ((l = in.readLine()) != null && !l.isEmpty()) {}
+            }
+            static final class Conn implements SocketConnection {
+              final Socket s; Conn(Socket s) { this.s = s; }
+              public InputStream openInputStream() throws IOException { return s.getInputStream(); }
+              public OutputStream openOutputStream() throws IOException { return s.getOutputStream(); }
+              public DataInputStream openDataInputStream() throws IOException { return new DataInputStream(openInputStream()); }
+              public DataOutputStream openDataOutputStream() throws IOException { return new DataOutputStream(openOutputStream()); }
+              public void close() throws IOException { s.close(); }
+              public String getAddress() { return s.getInetAddress().getHostAddress(); }
+              public String getLocalAddress() { return s.getLocalAddress().getHostAddress(); }
+              public int getPort() { return s.getPort(); }
+              public int getLocalPort() { return s.getLocalPort(); }
+              public void setSocketOption(byte o, int v) {}
+              public int getSocketOption(byte o) { return 0; }
+            }
+          }
+          EOF
           cat > app/src/main/java/hub/Tabs.java <<'EOF'
           package hub;
           import android.content.Context;
@@ -69,6 +192,7 @@ jobs:
               @Override public void onCreate(Bundle b) {
                 String name = getClass().getSimpleName();
                 write(this, "hub_" + name, getIntent().toUri(Intent.URI_INTENT_SCHEME));
+                Net.file = new File(getFilesDir(), "hub_proxy_" + name);
                 super.onCreate(b);
               }
             }
@@ -108,9 +232,37 @@ jobs:
                   recreate();
                   return true;
                 });
-                grid.addView(b, new ViewGroup.LayoutParams(w, h));
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.addView(b, new LinearLayout.LayoutParams(-1, 0, 1));
+                Button p = new Button(this);
+                p.setText(new File(getFilesDir(), "hub_proxy_T" + tab).exists() ? "Proxy: BẬT" : "Proxy: tắt");
+                p.setOnClickListener(v -> proxy(tab));
+                cell.addView(p, new LinearLayout.LayoutParams(-1, -2));
+                grid.addView(cell, new ViewGroup.LayoutParams(w, h));
               }
               setContentView(grid);
+            }
+            void proxy(int tab) {
+              File f = new File(getFilesDir(), "hub_proxy_T" + tab);
+              String old = Tabs.read(this, f.getName());
+              EditText e = new EditText(this);
+              e.setHint("ip:port:user:pass (để trống = tắt)");
+              CheckBox s = new CheckBox(this);
+              s.setText("SOCKS5 (bỏ chọn = HTTP)");
+              s.setChecked(old == null || old.startsWith("socks:"));
+              if (old != null) e.setText(old.substring(old.indexOf(':') + 1));
+              LinearLayout box = new LinearLayout(this);
+              box.setOrientation(LinearLayout.VERTICAL);
+              box.addView(e);
+              box.addView(s);
+              new android.app.AlertDialog.Builder(this).setTitle("Proxy tab " + tab).setView(box)
+                  .setPositiveButton("Lưu", (d, w) -> {
+                    String v = e.getText().toString().trim();
+                    if (v.isEmpty()) f.delete();
+                    else Tabs.write(this, f.getName(), (s.isChecked() ? "socks:" : "http:") + v);
+                    recreate();
+                  }).show();
             }
             void open(int tab) {
               Tabs.write(this, "hub_pending", String.valueOf(tab));
