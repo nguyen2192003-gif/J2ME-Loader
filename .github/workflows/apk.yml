@@ -191,7 +191,7 @@ jobs:
             public static class Tab extends MicroActivity {
               @Override public void onCreate(Bundle b) {
                 String name = getClass().getSimpleName();
-                write(this, "hub_" + name, getIntent().toUri(Intent.URI_INTENT_SCHEME));
+                write(this, "hub_" + name, getIntent().toUri(0));
                 Net.file = new File(getFilesDir(), "hub_proxy_" + name);
                 super.onCreate(b);
               }
@@ -269,7 +269,7 @@ jobs:
               String saved = Tabs.read(this, "hub_T" + tab);
               try {
                 if (saved != null) {
-                  Intent i = Intent.parseUri(saved, Intent.URI_INTENT_SCHEME);
+                  Intent i = Intent.parseUri(saved, 0);
                   i.setClassName(this, "hub.Tabs$T" + tab);
                   startActivity(i);
                   return;
