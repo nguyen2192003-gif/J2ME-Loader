@@ -8,8 +8,137 @@ jobs:
         with: { submodules: recursive }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
-      - run: chmod +x gradlew && ./gradlew assembleDebug
+      - name: Them man hinh 6 o
+        run: |
+          cat > patch.py <<'PY'
+          import re, pathlib
+          root = pathlib.Path('app/src/main')
+          n = 0
+          for f in (root/'java').rglob('*.java'):
+              s = f.read_text()
+              new = s
+              if f.name != 'MicroActivity.java':
+                  n += new.count('MicroActivity.class')
+                  new = new.replace('MicroActivity.class', 'hub.Tabs.pick()')
+              else:
+                  new, p = re.subn(r'MidletThread\.pauseApp\(\);', ';', new)
+                  print('pause removed:', p)
+              if new != s: f.write_text(new)
+          assert n, 'Khong tim thay cho mo game'
+          m = root/'AndroidManifest.xml'
+          x = m.read_text()
+          tag = re.search(r'<activity\b[^>]*?MicroActivity"[^>]*?>', x, re.S).group(0).rstrip('>').rstrip('/')
+          tag = re.sub(r'\s+android:(name|process|launchMode|taskAffinity)="[^"]*"', '', tag)
+          add = ''.join(f'{tag} android:name="hub.Tabs$T{i}" android:process=":tab{i}" android:taskAffinity="hub.tab{i}" android:launchMode="singleTask"/>\n' for i in range(1, 7))
+          add += '''<activity android:name="hub.HubActivity" android:exported="true" android:label="J2ME 6 tab" android:taskAffinity="hub.home">
+          <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+          </activity>
+          '''
+          m.write_text(x.replace('</application>', add + '</application>'))
+          print('patched', n)
+          PY
+          python3 patch.py
+          mkdir -p app/src/main/java/hub
+          cat > app/src/main/java/hub/Tabs.java <<'EOF'
+          package hub;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import java.io.*;
+          import javax.microedition.shell.MicroActivity;
+
+          public class Tabs {
+            static String read(Context c, String name) {
+              try (BufferedReader r = new BufferedReader(new FileReader(new File(c.getFilesDir(), name)))) {
+                return r.readLine();
+              } catch (IOException e) { return null; }
+            }
+            static void write(Context c, String name, String value) {
+              try (FileWriter w = new FileWriter(new File(c.getFilesDir(), name))) { w.write(value); }
+              catch (IOException e) { throw new RuntimeException(e); }
+            }
+            public static Class<?> pick() {
+              try {
+                Context c = (Context) Class.forName("android.app.ActivityThread")
+                    .getMethod("currentApplication").invoke(null);
+                String p = read(c, "hub_pending");
+                return Class.forName("hub.Tabs$T" + (p == null ? "1" : p));
+              } catch (Exception e) { throw new RuntimeException(e); }
+            }
+            public static class Tab extends MicroActivity {
+              @Override public void onCreate(Bundle b) {
+                String name = getClass().getSimpleName();
+                write(this, "hub_" + name, getIntent().toUri(Intent.URI_INTENT_SCHEME));
+                super.onCreate(b);
+              }
+            }
+            public static class T1 extends Tab {}
+            public static class T2 extends Tab {}
+            public static class T3 extends Tab {}
+            public static class T4 extends Tab {}
+            public static class T5 extends Tab {}
+            public static class T6 extends Tab {}
+          }
+          EOF
+          cat > app/src/main/java/hub/HubActivity.java <<'EOF'
+          package hub;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.content.pm.ResolveInfo;
+          import android.os.Bundle;
+          import android.widget.*;
+          import java.io.File;
+
+          public class HubActivity extends Activity {
+            @Override protected void onResume() {
+              super.onResume();
+              GridLayout grid = new GridLayout(this);
+              grid.setColumnCount(2);
+              grid.setFitsSystemWindows(true);
+              int w = getResources().getDisplayMetrics().widthPixels / 2;
+              int h = getResources().getDisplayMetrics().heightPixels / 4;
+              for (int i = 1; i <= 6; i++) {
+                final int tab = i;
+                final boolean used = Tabs.read(this, "hub_T" + tab) != null;
+                Button b = new Button(this);
+                b.setText("Tab " + tab + (used ? "\nMở game" : "\nChọn game"));
+                b.setOnClickListener(v -> open(tab));
+                b.setOnLongClickListener(v -> {
+                  new File(getFilesDir(), "hub_T" + tab).delete();
+                  recreate();
+                  return true;
+                });
+                grid.addView(b, new ViewGroup.LayoutParams(w, h));
+              }
+              setContentView(grid);
+            }
+            void open(int tab) {
+              Tabs.write(this, "hub_pending", String.valueOf(tab));
+              String saved = Tabs.read(this, "hub_T" + tab);
+              try {
+                if (saved != null) {
+                  Intent i = Intent.parseUri(saved, Intent.URI_INTENT_SCHEME);
+                  i.setClassName(this, "hub.Tabs$T" + tab);
+                  startActivity(i);
+                  return;
+                }
+                Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setPackage(getPackageName());
+                for (ResolveInfo r : getPackageManager().queryIntentActivities(q, 0)) {
+                  if (!r.activityInfo.name.startsWith("hub.")) {
+                    startActivity(new Intent().setClassName(this, r.activityInfo.name));
+                    return;
+                  }
+                }
+              } catch (Exception e) {
+                Toast.makeText(this, e.toString(), Toast.LENGTH_LONG).show();
+              }
+            }
+          }
+          EOF
+          sed -i 's/^import android.widget.\*;/import android.view.ViewGroup;\nimport android.widget.*;/' app/src/main/java/hub/HubActivity.java
+      - run: chmod +x gradlew && ./gradlew assembleDevDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: j2me-loader
+          name: j2me-hub-6tab
           path: '**/build/outputs/apk/**/*.apk'
