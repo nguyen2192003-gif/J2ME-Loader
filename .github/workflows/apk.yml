@@ -55,7 +55,11 @@ jobs:
           x = m.read_text()
           tag = re.search(r'<activity\b[^>]*?MicroActivity"[^>]*?>', x, re.S).group(0).rstrip('>').rstrip('/')
           tag = re.sub(r'\s+android:(name|process|launchMode|taskAffinity)="[^"]*"', '', tag)
-          add = ''.join(f'{tag} android:name="hub.Tabs$T{i}" android:process=":tab{i}" android:taskAffinity="hub.tab{i}" android:launchMode="singleTask"/>\n' for i in range(1, 7))
+          add = ''.join(f'{tag} android:name="hub.Tabs$T{i}" android:process=":tab{i}" android:taskAffinity="hub.tab{i}" android:launchMode="singleTask"/>\n' for i in range(1, 25))
+          add += ''.join(f'<service android:name="hub.Keep$S{i}" android:process=":tab{i}" android:exported="false"/>\n' for i in range(1, 25))
+          add += '<service android:name="hub.Keep" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User started emulator sessions"/></service>\n'
+          perms = ''.join(f'<uses-permission android:name="android.permission.{n}"/>\n' for n in ['FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'])
+          x = x.replace('<application', perms + '<application', 1)
           add += '''<activity android:name="hub.HubActivity" android:exported="true" android:label="J2ME 6 tab" android:taskAffinity="hub.home">
           <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
           </activity>
@@ -77,7 +81,7 @@ jobs:
 
             static String prefix() {
               if (file == null || file.getName().endsWith("_T1")) return ""; // Tab 1 giu du lieu cu
-              return "~" + file.getName().substring(file.getName().length() - 2) + "~";
+              return "~" + file.getName().substring(file.getName().lastIndexOf('_') + 1) + "~";
             }
             public static String tag(String n) {
               return n == null || n.startsWith(prefix()) ? n : prefix() + n;
@@ -87,7 +91,7 @@ jobs:
               String p = prefix();
               java.util.ArrayList<String> out = new java.util.ArrayList<>();
               for (String n : all)
-                if (p.isEmpty() ? !n.matches("~T\\d~.*") : n.startsWith(p)) out.add(p.isEmpty() ? n : n.substring(p.length()));
+                if (p.isEmpty() ? !n.matches("~T\\d+~.*") : n.startsWith(p)) out.add(p.isEmpty() ? n : n.substring(p.length()));
               return out.isEmpty() ? null : out.toArray(new String[0]);
             }
             public static boolean active() {
@@ -194,54 +198,107 @@ jobs:
                 write(this, "hub_" + name, getIntent().toUri(0));
                 Net.file = new File(getFilesDir(), "hub_proxy_" + name);
                 super.onCreate(b);
+                android.widget.Button g = new android.widget.Button(this);
+                g.setText("▦"); g.setAlpha(0.6f);
+                g.setOnClickListener(v -> startActivity(new Intent(this, HubActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
+                android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(130, 130, android.view.Gravity.END);
+                lp.topMargin = 250;
+                addContentView(g, lp);
               }
             }
-            public static class T1 extends Tab {}
-            public static class T2 extends Tab {}
-            public static class T3 extends Tab {}
-            public static class T4 extends Tab {}
-            public static class T5 extends Tab {}
-            public static class T6 extends Tab {}
+            public static class T1 extends Tab {} public static class T2 extends Tab {} public static class T3 extends Tab {} public static class T4 extends Tab {} public static class T5 extends Tab {} public static class T6 extends Tab {} public static class T7 extends Tab {} public static class T8 extends Tab {} public static class T9 extends Tab {} public static class T10 extends Tab {} public static class T11 extends Tab {} public static class T12 extends Tab {} public static class T13 extends Tab {} public static class T14 extends Tab {} public static class T15 extends Tab {} public static class T16 extends Tab {} public static class T17 extends Tab {} public static class T18 extends Tab {} public static class T19 extends Tab {} public static class T20 extends Tab {} public static class T21 extends Tab {} public static class T22 extends Tab {} public static class T23 extends Tab {} public static class T24 extends Tab {}
           }
           EOF
           cat > app/src/main/java/hub/HubActivity.java <<'EOF'
           package hub;
-          import android.app.Activity;
-          import android.content.Intent;
+          import android.app.*;
+          import android.content.*;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.*;
           import android.content.pm.ResolveInfo;
-          import android.os.Bundle;
+          import android.provider.Settings;
           import android.widget.*;
           import java.io.File;
 
           public class HubActivity extends Activity {
-            @Override protected void onResume() {
-              super.onResume();
-              GridLayout grid = new GridLayout(this);
-              grid.setColumnCount(2);
-              grid.setFitsSystemWindows(true);
-              int w = getResources().getDisplayMetrics().widthPixels / 2;
-              int h = getResources().getDisplayMetrics().heightPixels / 4;
-              for (int i = 1; i <= 6; i++) {
-                final int tab = i;
-                final boolean used = Tabs.read(this, "hub_T" + tab) != null;
-                Button b = new Button(this);
-                b.setText("Tab " + tab + (used ? "\nMở game" : "\nChọn game"));
-                b.setOnClickListener(v -> open(tab));
-                b.setOnLongClickListener(v -> {
-                  new File(getFilesDir(), "hub_T" + tab).delete();
-                  recreate();
-                  return true;
-                });
-                LinearLayout cell = new LinearLayout(this);
-                cell.setOrientation(LinearLayout.VERTICAL);
-                cell.addView(b, new LinearLayout.LayoutParams(-1, 0, 1));
-                Button p = new Button(this);
-                p.setText(new File(getFilesDir(), "hub_proxy_T" + tab).exists() ? "Proxy: BẬT" : "Proxy: tắt");
-                p.setOnClickListener(v -> proxy(tab));
-                cell.addView(p, new LinearLayout.LayoutParams(-1, -2));
-                grid.addView(cell, new ViewGroup.LayoutParams(w, h));
+            int page;
+            final Handler timer = new Handler(Looper.getMainLooper());
+            final Runnable refresh = () -> { draw(); timer.postDelayed(this.refresh, 2000); };
+
+            @Override protected void onResume() { super.onResume(); refresh.run(); }
+            @Override protected void onPause() { timer.removeCallbacks(refresh); super.onPause(); }
+
+            int pid(int tab) {
+              for (ActivityManager.RunningAppProcessInfo p : ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getRunningAppProcesses())
+                if (p.processName.endsWith(":tab" + tab)) return p.pid;
+              return 0;
+            }
+            LinearLayout row(LinearLayout parent, int height, float weight) {
+              LinearLayout r = new LinearLayout(this);
+              parent.addView(r, new LinearLayout.LayoutParams(-1, height, weight));
+              return r;
+            }
+            TextView text(LinearLayout parent, String s, int color) {
+              TextView t = new TextView(this);
+              t.setText(s); t.setTextColor(color); t.setSingleLine();
+              parent.addView(t);
+              return t;
+            }
+            void button(LinearLayout row, String s, Runnable action) {
+              Button b = new Button(this);
+              b.setText(s); b.setMinWidth(0); b.setMinimumWidth(0);
+              b.setOnClickListener(v -> action.run());
+              row.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+            }
+            void draw() {
+              LinearLayout root = new LinearLayout(this);
+              root.setOrientation(LinearLayout.VERTICAL);
+              root.setBackgroundColor(Color.rgb(13, 17, 23));
+              root.setFitsSystemWindows(true);
+              LinearLayout top = row(root, -2, 0);
+              for (int i = 0; i < 4; i++) {
+                final int n = i;
+                button(top, (n == page ? "● " : "") + (n * 6 + 1) + "–" + (n * 6 + 6), () -> { page = n; draw(); });
               }
-              setContentView(grid);
+              button(top, "Pin", () -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                  Uri.parse("package:" + getPackageName()))));
+              for (int r = 0; r < 3; r++) {
+                LinearLayout line = row(root, 0, 1);
+                for (int c = 0; c < 2; c++) card(line, page * 6 + r * 2 + c + 1);
+              }
+              setContentView(root);
+            }
+            void card(LinearLayout line, int tab) {
+              LinearLayout box = new LinearLayout(this);
+              box.setOrientation(LinearLayout.VERTICAL);
+              box.setPadding(12, 12, 12, 12);
+              box.setBackgroundColor(Color.rgb(28, 35, 48));
+              LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+              lp.setMargins(6, 6, 6, 6);
+              line.addView(box, lp);
+              String saved = Tabs.read(this, "hub_T" + tab);
+              String game = saved == null ? "Trống" : new File(saved.split("#")[0]).getName();
+              boolean live = pid(tab) != 0;
+              text(box, "#" + tab + " • " + game, Color.WHITE);
+              text(box, live ? "● Đang chạy" : "○ Đã dừng", live ? Color.GREEN : Color.GRAY);
+              text(box, new File(getFilesDir(), "hub_proxy_T" + tab).exists() ? "Proxy: bật" : "Proxy: tắt", Color.LTGRAY);
+              LinearLayout actions = row(box, -2, 0);
+              button(actions, "▶", () -> open(tab));
+              button(actions, "■", () -> stop(tab));
+              button(actions, "🌐", () -> proxy(tab));
+              button(actions, "✕", () -> { stop(tab); new File(getFilesDir(), "hub_T" + tab).delete(); draw(); });
+            }
+            void keep(int tab, boolean on) {
+              Intent i = new Intent(this, Keep.class).putExtra("tab", tab).putExtra("on", on);
+              if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+            }
+            void stop(int tab) {
+              keep(tab, false);
+              int p = pid(tab);
+              if (p != 0) android.os.Process.killProcess(p);
+              draw();
             }
             void proxy(int tab) {
               File f = new File(getFilesDir(), "hub_proxy_T" + tab);
@@ -261,10 +318,11 @@ jobs:
                     String v = e.getText().toString().trim();
                     if (v.isEmpty()) f.delete();
                     else Tabs.write(this, f.getName(), (s.isChecked() ? "socks:" : "http:") + v);
-                    recreate();
+                    draw();
                   }).show();
             }
             void open(int tab) {
+                keep(tab, true);
               Tabs.write(this, "hub_pending", String.valueOf(tab));
               String saved = Tabs.read(this, "hub_T" + tab);
               try {
@@ -288,7 +346,82 @@ jobs:
             }
           }
           EOF
-          sed -i 's/^import android.widget.\*;/import android.view.ViewGroup;\nimport android.widget.*;/' app/src/main/java/hub/HubActivity.java
+          cat > app/src/main/java/hub/Keep.java <<'EOF'
+          package hub;
+          import android.app.*;
+          import android.content.*;
+          import android.content.pm.ServiceInfo;
+          import android.os.*;
+          import java.util.HashMap;
+
+          public class Keep extends Service {
+            final HashMap<Integer, ServiceConnection> bound = new HashMap<>();
+            PowerManager.WakeLock wake;
+            @Override public IBinder onBind(Intent i) { return new Binder(); }
+            @Override public void onCreate() {
+              super.onCreate();
+              Notification.Builder b;
+              if (Build.VERSION.SDK_INT >= 26) {
+                getSystemService(NotificationManager.class).createNotificationChannel(
+                    new NotificationChannel("hub", "Treo game", NotificationManager.IMPORTANCE_LOW));
+                b = new Notification.Builder(this, "hub");
+              } else b = new Notification.Builder(this);
+              Notification n = b.setContentTitle("J2ME Hub đang treo game").setSmallIcon(android.R.drawable.ic_media_play).build();
+              if (Build.VERSION.SDK_INT >= 34) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+              else startForeground(7, n);
+              wake = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hub:keep");
+              wake.acquire();
+            }
+            @Override public int onStartCommand(Intent i, int f, int id) {
+              if (i != null) {
+                int tab = i.getIntExtra("tab", 1);
+                if (i.getBooleanExtra("on", false) && !bound.containsKey(tab)) try {
+                  ServiceConnection c = new ServiceConnection() {
+                    public void onServiceConnected(ComponentName n, IBinder s) {}
+                    public void onServiceDisconnected(ComponentName n) {}
+                  };
+                  bindService(new Intent(this, Class.forName("hub.Keep$S" + tab)), c, BIND_AUTO_CREATE | BIND_IMPORTANT);
+                  bound.put(tab, c);
+                } catch (ClassNotFoundException e) { throw new RuntimeException(e); }
+                else if (!i.getBooleanExtra("on", false) && bound.containsKey(tab)) unbindService(bound.remove(tab));
+              }
+              if (bound.isEmpty()) stopSelf();
+              return START_NOT_STICKY;
+            }
+            @Override public void onDestroy() {
+              for (ServiceConnection c : bound.values()) unbindService(c);
+              wake.release();
+              super.onDestroy();
+            }
+            public static class S1 extends Keep.Child {}
+            public static class S2 extends Keep.Child {}
+            public static class S3 extends Keep.Child {}
+            public static class S4 extends Keep.Child {}
+            public static class S5 extends Keep.Child {}
+            public static class S6 extends Keep.Child {}
+            public static class S7 extends Keep.Child {}
+            public static class S8 extends Keep.Child {}
+            public static class S9 extends Keep.Child {}
+            public static class S10 extends Keep.Child {}
+            public static class S11 extends Keep.Child {}
+            public static class S12 extends Keep.Child {}
+            public static class S13 extends Keep.Child {}
+            public static class S14 extends Keep.Child {}
+            public static class S15 extends Keep.Child {}
+            public static class S16 extends Keep.Child {}
+            public static class S17 extends Keep.Child {}
+            public static class S18 extends Keep.Child {}
+            public static class S19 extends Keep.Child {}
+            public static class S20 extends Keep.Child {}
+            public static class S21 extends Keep.Child {}
+            public static class S22 extends Keep.Child {}
+            public static class S23 extends Keep.Child {}
+            public static class S24 extends Keep.Child {}
+            public static class Child extends Service {
+              @Override public IBinder onBind(Intent i) { return new Binder(); }
+            }
+          }
+          EOF
       - run: chmod +x gradlew && ./gradlew assembleDevDebug
       - uses: actions/upload-artifact@v4
         with:
