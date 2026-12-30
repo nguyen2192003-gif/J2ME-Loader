@@ -55,12 +55,12 @@ jobs:
           x = m.read_text()
           tag = re.search(r'<activity\b[^>]*?MicroActivity"[^>]*?>', x, re.S).group(0).rstrip('>').rstrip('/')
           tag = re.sub(r'\s+android:(name|process|launchMode|taskAffinity)="[^"]*"', '', tag)
-          add = ''.join(f'{tag} android:name="hub.Tabs$T{i}" android:process=":tab{i}" android:taskAffinity="hub.tab{i}" android:launchMode="singleTask"/>\n' for i in range(1, 25))
+          add = ''.join(f'{tag} android:name="hub.Tabs$T{i}" android:process=":tab{i}"/>\n' for i in range(1, 25))
           add += ''.join(f'<service android:name="hub.Keep$S{i}" android:process=":tab{i}" android:exported="false"/>\n' for i in range(1, 25))
           add += '<service android:name="hub.Keep" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User started emulator sessions"/></service>\n'
           perms = ''.join(f'<uses-permission android:name="android.permission.{n}"/>\n' for n in ['FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'])
           x = x.replace('<application', perms + '<application', 1)
-          add += '''<activity android:name="hub.HubActivity" android:exported="true" android:label="J2ME Hub" android:taskAffinity="hub.home">
+          add += '''<activity android:name="hub.HubActivity" android:exported="true" android:label="J2ME Hub">
           <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
           </activity>
           '''
@@ -74,14 +74,7 @@ jobs:
           x = re.sub(r'<category\s+android:name="android.intent.category.LAUNCHER"\s*/>', '', x)
           pathlib.Path('main.txt').write_text(main)
           cv = root/'java/javax/microedition/lcdui/Canvas.java'
-          def hook(g):
-              img = re.search(r'Image\s+(\w+)', g.group(3))
-              if g.group(2) == 'repaintScreen':
-                  code = 'if (offscreen != null) hub.Shot.frame(offscreen.getBitmap());'
-              else:
-                  code = f'if ({img.group(1)} != null) hub.Shot.frame({img.group(1)}.getBitmap());'
-              return g.group(1) + '\n' + code
-          s, k = re.subn(r'((?:boolean|void)\s+(flushBuffer|repaintScreen)\s*\(([^)]*)\)\s*\{)', hook, cv.read_text())
+          s, k = re.subn(r'(offscreen\s*=\s*Image\.createImage\([^;]*\);)', r'\1 hub.Shot.watch(offscreen);', cv.read_text())
           assert k, 'Khong va duoc Canvas'
           s, h = re.subn(r'Display\.postEvent\(CanvasEvent\.getInstance\(Canvas\.this,\s*CanvasEvent\.HIDE_NOTIFY\)\);', ';', s)
           cv.write_text(s)
@@ -196,17 +189,29 @@ jobs:
           /** Luu khung hinh game (toi da 1 lan/giay) de luoi 6 o doc lai. */
           public final class Shot {
             static File file;
-            private static long last;
-            public static synchronized void frame(Bitmap src) {
-              long now = android.os.SystemClock.uptimeMillis();
-              if (file == null || src == null || now - last < 1000) return;
-              last = now;
-              try {
-                Bitmap small = Bitmap.createScaledBitmap(src, 240, Math.max(1, 240 * src.getHeight() / src.getWidth()), false);
-                File tmp = new File(file.getPath() + ".tmp");
-                try (FileOutputStream o = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.PNG, 100, o); }
-                tmp.renameTo(file);
-              } catch (Exception e) { android.util.Log.w("hub", e); }
+            private static javax.microedition.lcdui.Image image;
+            private static Thread worker;
+            public static synchronized void watch(javax.microedition.lcdui.Image img) {
+              image = img;
+              if (worker != null) return;
+              worker = new Thread(() -> {
+                while (true) {
+                  try { Thread.sleep(1500); save(); }
+                  catch (Exception e) { android.util.Log.w("hub", e); }
+                }
+              });
+              worker.setDaemon(true);
+              worker.start();
+            }
+            private static void save() throws IOException {
+              javax.microedition.lcdui.Image img = image;
+              if (file == null || img == null) return;
+              Bitmap src = img.getBitmap();
+              int w = Math.min(img.getWidth(), src.getWidth()), h = Math.min(img.getHeight(), src.getHeight());
+              Bitmap small = Bitmap.createScaledBitmap(Bitmap.createBitmap(src, 0, 0, w, h), 240, Math.max(1, 240 * h / w), false);
+              File tmp = new File(file.getPath() + ".tmp");
+              try (FileOutputStream o = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.PNG, 100, o); }
+              tmp.renameTo(file);
             }
           }
           EOF
@@ -246,7 +251,7 @@ jobs:
                 android.widget.Button g = new android.widget.Button(this);
                 g.setText("▦"); g.setAlpha(0.6f);
                 g.setOnClickListener(v -> startActivity(new Intent(this, HubActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
                 android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(130, 130, android.view.Gravity.END);
                 lp.topMargin = 250;
                 addContentView(g, lp);
@@ -374,6 +379,7 @@ jobs:
               ImageView pic = new ImageView(this);
               if (saved != null) pic.setImageBitmap(android.graphics.BitmapFactory.decodeFile(
                   new File(getFilesDir(), "hub_shot_T" + tab).getPath()));
+              pic.setOnClickListener(v -> open(tab));
               box.addView(pic, new LinearLayout.LayoutParams(-1, 0, 1));
               LinearLayout actions = row(box, -2, 0);
               button(actions, "▶", () -> open(tab));
@@ -391,6 +397,7 @@ jobs:
               if (p != 0) android.os.Process.killProcess(p);
               draw();
             }
+            @Override public void onBackPressed() { moveTaskToBack(true); }
             void proxy(int tab) {
               File f = new File(getFilesDir(), "hub_proxy_T" + tab);
               String old = Tabs.read(this, f.getName());
@@ -420,6 +427,7 @@ jobs:
                 if (saved != null) {
                   Intent i = Intent.parseUri(saved, 0);
                   i.setClassName(this, "hub.Tabs$T" + tab);
+                  i.setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
                   startActivity(i);
                   return;
                 }
