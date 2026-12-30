@@ -60,10 +60,19 @@ jobs:
           add += '<service android:name="hub.Keep" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User started emulator sessions"/></service>\n'
           perms = ''.join(f'<uses-permission android:name="android.permission.{n}"/>\n' for n in ['FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'])
           x = x.replace('<application', perms + '<application', 1)
-          add += '''<activity android:name="hub.HubActivity" android:exported="true" android:label="J2ME 6 tab" android:taskAffinity="hub.home">
+          add += '''<activity android:name="hub.HubActivity" android:exported="true" android:label="J2ME Hub" android:taskAffinity="hub.home">
           <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
           </activity>
           '''
+          main = None
+          for b in re.findall(r'<activity\b(?:(?!</activity>|<activity\b).)*?</activity>', x, re.S):
+              if 'category.LAUNCHER' in b:
+                  main = re.search(r'android:name="([^"]+)"', b).group(1); break
+          assert main, 'Khong thay man hinh chinh'
+          src = next((root/'java').rglob(main.split('.')[-1] + '.java'))
+          main = re.search(r'^package\s+([\w.]+);', src.read_text(), re.M).group(1) + '.' + src.stem
+          x = re.sub(r'<category\s+android:name="android.intent.category.LAUNCHER"\s*/>', '', x)
+          pathlib.Path('main.txt').write_text(main)
           m.write_text(x.replace('</application>', add + '</application>'))
           print('patched', n)
           PY
@@ -205,8 +214,51 @@ jobs:
                 android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(130, 130, android.view.Gravity.END);
                 lp.topMargin = 250;
                 addContentView(g, lp);
+                shot();
               }
             }
+            private final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
+              private boolean visible;
+              @Override public void onResume() { super.onResume(); visible = true; }
+              @Override public void onPause() { visible = false; super.onPause(); }
+              private void shot() {
+                timer.postDelayed(() -> {
+                  if (isDestroyed()) return;
+                  android.view.View root = findViewById(android.R.id.content);
+                  if (visible && root.getWidth() > 0) try {
+                    android.view.SurfaceView s = surface(root);
+                    android.view.View v = s != null ? s : root;
+                    android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(240,
+                        Math.max(1, 240 * v.getHeight() / Math.max(1, v.getWidth())), android.graphics.Bitmap.Config.ARGB_8888);
+                    if (s != null && android.os.Build.VERSION.SDK_INT >= 24) {
+                      if (s.getHolder().getSurface().isValid())
+                        android.view.PixelCopy.request(s, bmp, r -> { if (r == 0) save(bmp); }, timer);
+                    } else {
+                      android.graphics.Canvas c = new android.graphics.Canvas(bmp);
+                      c.scale(240f / v.getWidth(), 240f / v.getWidth());
+                      v.draw(c);
+                      save(bmp);
+                    }
+                  } catch (Exception e) { android.util.Log.w("hub", e); }
+                  shot();
+                }, 2000);
+              }
+              private android.view.SurfaceView surface(android.view.View v) {
+                if (v instanceof android.view.SurfaceView) return (android.view.SurfaceView) v;
+                if (v instanceof android.view.ViewGroup) {
+                  android.view.ViewGroup g = (android.view.ViewGroup) v;
+                  for (int i = 0; i < g.getChildCount(); i++) {
+                    android.view.SurfaceView s = surface(g.getChildAt(i));
+                    if (s != null) return s;
+                  }
+                }
+                return null;
+              }
+              private void save(android.graphics.Bitmap bmp) {
+                try (FileOutputStream o = new FileOutputStream(new File(getFilesDir(), "hub_shot_" + getClass().getSimpleName()))) {
+                  bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+                } catch (IOException e) { android.util.Log.w("hub", e); }
+              }
             public static class T1 extends Tab {} public static class T2 extends Tab {} public static class T3 extends Tab {} public static class T4 extends Tab {} public static class T5 extends Tab {} public static class T6 extends Tab {} public static class T7 extends Tab {} public static class T8 extends Tab {} public static class T9 extends Tab {} public static class T10 extends Tab {} public static class T11 extends Tab {} public static class T12 extends Tab {} public static class T13 extends Tab {} public static class T14 extends Tab {} public static class T15 extends Tab {} public static class T16 extends Tab {} public static class T17 extends Tab {} public static class T18 extends Tab {} public static class T19 extends Tab {} public static class T20 extends Tab {} public static class T21 extends Tab {} public static class T22 extends Tab {} public static class T23 extends Tab {} public static class T24 extends Tab {}
           }
           EOF
@@ -284,11 +336,15 @@ jobs:
               text(box, "#" + tab + " • " + game, Color.WHITE);
               text(box, live ? "● Đang chạy" : "○ Đã dừng", live ? Color.GREEN : Color.GRAY);
               text(box, new File(getFilesDir(), "hub_proxy_T" + tab).exists() ? "Proxy: bật" : "Proxy: tắt", Color.LTGRAY);
+              ImageView pic = new ImageView(this);
+              if (saved != null) pic.setImageBitmap(android.graphics.BitmapFactory.decodeFile(
+                  new File(getFilesDir(), "hub_shot_T" + tab).getPath()));
+              box.addView(pic, new LinearLayout.LayoutParams(-1, 0, 1));
               LinearLayout actions = row(box, -2, 0);
               button(actions, "▶", () -> open(tab));
               button(actions, "■", () -> stop(tab));
               button(actions, "🌐", () -> proxy(tab));
-              button(actions, "✕", () -> { stop(tab); new File(getFilesDir(), "hub_T" + tab).delete(); draw(); });
+              button(actions, "✕", () -> { stop(tab); new File(getFilesDir(), "hub_T" + tab).delete(); new File(getFilesDir(), "hub_shot_T" + tab).delete(); draw(); });
             }
             void keep(int tab, boolean on) {
               Intent i = new Intent(this, Keep.class).putExtra("tab", tab).putExtra("on", on);
@@ -332,14 +388,7 @@ jobs:
                   startActivity(i);
                   return;
                 }
-                Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                    .setPackage(getPackageName());
-                for (ResolveInfo r : getPackageManager().queryIntentActivities(q, 0)) {
-                  if (!r.activityInfo.name.startsWith("hub.")) {
-                    startActivity(new Intent().setClassName(this, r.activityInfo.name));
-                    return;
-                  }
-                }
+                startActivity(new Intent().setClassName(this, "MAINACT"));
               } catch (Exception e) {
                 Toast.makeText(this, e.toString(), Toast.LENGTH_LONG).show();
               }
@@ -422,6 +471,7 @@ jobs:
             }
           }
           EOF
+          sed -i "s/MAINACT/$(cat main.txt)/" app/src/main/java/hub/HubActivity.java
       - run: chmod +x gradlew && ./gradlew assembleDevDebug
       - uses: actions/upload-artifact@v4
         with:
