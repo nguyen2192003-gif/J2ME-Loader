@@ -216,7 +216,6 @@ jobs:
                 addContentView(g, lp);
                 shot();
               }
-            }
             private final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
               private boolean visible;
               @Override public void onResume() { super.onResume(); visible = true; }
@@ -259,6 +258,7 @@ jobs:
                   bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
                 } catch (IOException e) { android.util.Log.w("hub", e); }
               }
+            }
             public static class T1 extends Tab {} public static class T2 extends Tab {} public static class T3 extends Tab {} public static class T4 extends Tab {} public static class T5 extends Tab {} public static class T6 extends Tab {} public static class T7 extends Tab {} public static class T8 extends Tab {} public static class T9 extends Tab {} public static class T10 extends Tab {} public static class T11 extends Tab {} public static class T12 extends Tab {} public static class T13 extends Tab {} public static class T14 extends Tab {} public static class T15 extends Tab {} public static class T16 extends Tab {} public static class T17 extends Tab {} public static class T18 extends Tab {} public static class T19 extends Tab {} public static class T20 extends Tab {} public static class T21 extends Tab {} public static class T22 extends Tab {} public static class T23 extends Tab {} public static class T24 extends Tab {}
           }
           EOF
