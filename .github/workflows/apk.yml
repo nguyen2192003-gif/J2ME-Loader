@@ -73,6 +73,19 @@ jobs:
           main = re.search(r'^package\s+([\w.]+);', src.read_text(), re.M).group(1) + '.' + src.stem
           x = re.sub(r'<category\s+android:name="android.intent.category.LAUNCHER"\s*/>', '', x)
           pathlib.Path('main.txt').write_text(main)
+          cv = root/'java/javax/microedition/lcdui/Canvas.java'
+          def hook(g):
+              img = re.search(r'Image\s+(\w+)', g.group(3))
+              if g.group(2) == 'repaintScreen':
+                  code = 'if (offscreen != null) hub.Shot.frame(offscreen.getBitmap());'
+              else:
+                  code = f'if ({img.group(1)} != null) hub.Shot.frame({img.group(1)}.getBitmap());'
+              return g.group(1) + '\n' + code
+          s, k = re.subn(r'((?:boolean|void)\s+(flushBuffer|repaintScreen)\s*\(([^)]*)\)\s*\{)', hook, cv.read_text())
+          assert k, 'Khong va duoc Canvas'
+          s, h = re.subn(r'Display\.postEvent\(CanvasEvent\.getInstance\(Canvas\.this,\s*CanvasEvent\.HIDE_NOTIFY\)\);', ';', s)
+          cv.write_text(s)
+          print('canvas', k, 'hide', h)
           m.write_text(x.replace('</application>', add + '</application>'))
           print('patched', n)
           PY
@@ -175,6 +188,28 @@ jobs:
             }
           }
           EOF
+          cat > app/src/main/java/hub/Shot.java <<'EOF'
+          package hub;
+          import android.graphics.Bitmap;
+          import java.io.*;
+
+          /** Luu khung hinh game (toi da 1 lan/giay) de luoi 6 o doc lai. */
+          public final class Shot {
+            static File file;
+            private static long last;
+            public static synchronized void frame(Bitmap src) {
+              long now = android.os.SystemClock.uptimeMillis();
+              if (file == null || src == null || now - last < 1000) return;
+              last = now;
+              try {
+                Bitmap small = Bitmap.createScaledBitmap(src, 240, Math.max(1, 240 * src.getHeight() / src.getWidth()), false);
+                File tmp = new File(file.getPath() + ".tmp");
+                try (FileOutputStream o = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.PNG, 100, o); }
+                tmp.renameTo(file);
+              } catch (Exception e) { android.util.Log.w("hub", e); }
+            }
+          }
+          EOF
           cat > app/src/main/java/hub/Tabs.java <<'EOF'
           package hub;
           import android.content.Context;
@@ -206,6 +241,7 @@ jobs:
                 String name = getClass().getSimpleName();
                 write(this, "hub_" + name, getIntent().toUri(0));
                 Net.file = new File(getFilesDir(), "hub_proxy_" + name);
+                Shot.file = new File(getFilesDir(), "hub_shot_" + name);
                 super.onCreate(b);
                 android.widget.Button g = new android.widget.Button(this);
                 g.setText("▦"); g.setAlpha(0.6f);
@@ -214,7 +250,6 @@ jobs:
                 android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(130, 130, android.view.Gravity.END);
                 lp.topMargin = 250;
                 addContentView(g, lp);
-                shot();
               }
             private final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
               private boolean visible;
