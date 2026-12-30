@@ -22,6 +22,7 @@ jobs:
               if f.name != 'MicroActivity.java':
                   n += new.count('MicroActivity.class')
                   new = new.replace('MicroActivity.class', 'hub.Tabs.pick()')
+                  new = new.replace('Intent.FLAG_ACTIVITY_CLEAR_TOP', '0')
               else:
                   new, p = re.subn(r'MidletThread\.pauseApp\(\);', ';', new)
                   print('pause removed:', p)
@@ -53,6 +54,8 @@ jobs:
           print('rms', a)
           m = root/'AndroidManifest.xml'
           x = m.read_text()
+          x, lm = re.subn(r'\s+android:launchMode="[^"]*"', '', x)
+          print('launchMode removed', lm)
           tag = re.search(r'<activity\b[^>]*?MicroActivity"[^>]*?>', x, re.S).group(0).rstrip('>').rstrip('/')
           tag = re.sub(r'\s+android:(name|process|launchMode|taskAffinity)="[^"]*"', '', tag)
           add = ''.join(f'{tag} android:name="hub.Tabs$T{i}" android:process=":tab{i}"/>\n' for i in range(1, 25))
@@ -201,7 +204,7 @@ jobs:
               worker = new Thread(() -> {
                 while (true) {
                   try {
-                    Thread.sleep(66);
+                    Thread.sleep(50);
                     if (android.os.SystemClock.uptimeMillis() - lastDone > 1000) save(image);
                   } catch (Exception e) { android.util.Log.w("hub", e); }
                 }
@@ -212,7 +215,7 @@ jobs:
             /** Khung hinh da ve xong: it bi nhay hon doc bo dem dang ve. */
             public static void done(javax.microedition.lcdui.Image img) {
               long now = android.os.SystemClock.uptimeMillis();
-              if (now - lastDone < 66) return;
+              if (now - lastDone < 50) return;
               lastDone = now;
               try { save(img); } catch (Exception e) { android.util.Log.w("hub", e); }
             }
@@ -266,6 +269,12 @@ jobs:
             public static class Tab extends MicroActivity {
               @Override public void onCreate(Bundle b) {
                 String name = getClass().getSimpleName();
+                if (getIntent().getBooleanExtra("hub_back", false)) {
+                  getIntent().removeExtra("hub_back");
+                  new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> startActivity(
+                      new Intent(this, HubActivity.class).addFlags(
+                          Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION)), 4000);
+                }
                 write(this, "hub_" + name, getIntent().toUri(0));
                 Net.file = new File(getFilesDir(), "hub_proxy_" + name);
                 Shot.file = new File(getFilesDir(), "hub_shot_" + name);
@@ -349,7 +358,7 @@ jobs:
               Thread worker = new Thread(() -> {
                 while (running) {
                   for (int t : pics.keySet()) frame(t);
-                  SystemClock.sleep(40);
+                  SystemClock.sleep(25);
                 }
               });
               worker.start();
@@ -371,34 +380,51 @@ jobs:
               return s.toString();
             }
 
-            @Override protected void onResume() { super.onResume(); state = ""; refresh.run(); startFrames(); }
+            @Override protected void onResume() { super.onResume(); state = ""; refresh.run(); startFrames();
+              if (!queue.isEmpty()) timer.postDelayed(() -> { Integer t = queue.poll(); if (t != null) launch(t, true); }, 800);
+            }
+            static final java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
+            void run(int tab) { launch(tab, pid(tab) == 0 && file("hub_T" + tab).exists()); }
+            void runAll() {
+              queue.clear();
+              for (int t = 1; t <= 24; t++) if (file("hub_T" + t).exists() && pid(t) == 0) queue.add(t);
+              Integer first = queue.poll();
+              if (first != null) launch(first, true);
+              else Toast.makeText(this, "Không có tab nào cần chạy", Toast.LENGTH_SHORT).show();
+            }
             @Override protected void onPause() { timer.removeCallbacks(refresh); running = false; file("hub_visible").delete(); super.onPause(); }
             @Override public void onBackPressed() { moveTaskToBack(true); }
 
             File file(String n) { return new File(getFilesDir(), n); }
             int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
-            GradientDrawable round(int color) {
+            static final int GOLD = 0xFFE8B84A, CARD = 0xFF1A2138, LINE = 0xFF2C3558, SOFT = 0xFF252E4A, MUTED = 0xFF8B94B2;
+            GradientDrawable round(int color) { return box(color, 0, 14); }
+            GradientDrawable box(int color, int stroke, int radius) {
               GradientDrawable g = new GradientDrawable();
-              g.setColor(color); g.setCornerRadius(dp(10));
+              g.setColor(color); g.setCornerRadius(dp(radius));
+              if (stroke != 0) g.setStroke(dp(1), stroke);
               return g;
             }
             LinearLayout row(LinearLayout parent, int height, float weight) {
               LinearLayout r = new LinearLayout(this);
+              r.setGravity(16);
               parent.addView(r, new LinearLayout.LayoutParams(-1, height, weight));
               return r;
             }
-            void text(LinearLayout parent, String s, int color, int size) {
+            TextView label(String s, int color, int size) {
               TextView t = new TextView(this);
               t.setText(s); t.setTextColor(color); t.setTextSize(size); t.setSingleLine();
-              parent.addView(t);
+              t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+              return t;
             }
             void button(LinearLayout row, String s, boolean accent, Runnable action) {
-              TextView b = new TextView(this);
-              b.setText(s); b.setTextColor(Color.WHITE); b.setGravity(17);
-              b.setBackground(round(accent ? Color.rgb(230, 120, 30) : Color.rgb(55, 55, 62)));
+              TextView b = label(s, accent ? 0xFF191307 : Color.WHITE, 12);
+              b.setGravity(17);
+              b.setTypeface(Typeface.DEFAULT_BOLD);
+              b.setBackground(box(accent ? GOLD : SOFT, accent ? 0 : LINE, 10));
               b.setOnClickListener(v -> action.run());
               LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(34), 1);
-              lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+              lp.setMargins(dp(3), dp(3), dp(3), dp(3));
               row.addView(b, lp);
             }
             int pid(int tab) {
@@ -411,23 +437,41 @@ jobs:
               pics.clear();
               stamps.clear();
               Tabs.write(this, "hub_visible", String.valueOf(page));
+              getWindow().setStatusBarColor(0xFF0B1020);
+              getWindow().setNavigationBarColor(0xFF151B30);
               LinearLayout root = new LinearLayout(this);
               root.setOrientation(LinearLayout.VERTICAL);
-              root.setBackgroundColor(Color.rgb(18, 18, 20));
+              root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF0B1020, 0xFF151B30}));
               root.setFitsSystemWindows(true);
-              LinearLayout top = row(root, -2, 0);
-              text(top, "  J2ME Hub", Color.rgb(255, 160, 70), 18);
+              root.setPadding(dp(6), 0, dp(6), dp(4));
+
+              LinearLayout head = row(root, -2, 0);
+              head.setPadding(dp(4), dp(6), 0, dp(4));
+              LinearLayout names = new LinearLayout(this);
+              names.setOrientation(LinearLayout.VERTICAL);
+              TextView title = label("J2ME HUB", GOLD, 20);
+              title.setTypeface(Typeface.DEFAULT_BOLD);
+              title.setLetterSpacing(0.12f);
+              names.addView(title);
+              int on = 0;
+              for (int t = page * 6 + 1; t <= page * 6 + 6; t++) if (pid(t) != 0) on++;
+              names.addView(label("● " + on + "/6 đang chạy", on > 0 ? 0xFF4ADE80 : MUTED, 11));
+              head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
               LinearLayout tools = new LinearLayout(this);
-              top.addView(tools, new LinearLayout.LayoutParams(0, -2, 1));
-              button(tools, "+ Game", true, this::addGame);
-              button(tools, "Cài đặt", false, this::settings);
-              button(tools, "Thông tin", false, () -> new AlertDialog.Builder(this).setTitle("J2ME Hub")
+              head.addView(tools, new LinearLayout.LayoutParams(dp(150), -2));
+              button(tools, "＋", true, this::addGame);
+              button(tools, "⚙", false, this::settings);
+              button(tools, "ⓘ", false, () -> new AlertDialog.Builder(this).setTitle("J2ME Hub")
                   .setMessage("Lõi giả lập: J2ME-Loader (Apache 2.0).\n24 tab, mỗi tab một tiến trình.").setPositiveButton("Đóng", null).show());
+
               LinearLayout pages = row(root, -2, 0);
+              pages.setBackground(box(0xFF121829, LINE, 14));
               for (int i = 0; i < 4; i++) {
                 final int n = i;
                 button(pages, "Trang " + (n + 1), n == page, () -> { page = n; draw(); });
               }
+              button(pages, "▶ Tất cả", false, this::runAll);
+
               for (int r = 0; r < 3; r++) {
                 LinearLayout line = row(root, 0, 1);
                 for (int c = 0; c < 2; c++) card(line, page * 6 + r * 2 + c + 1);
@@ -435,30 +479,55 @@ jobs:
               setContentView(root);
             }
             void card(LinearLayout line, int tab) {
-              LinearLayout box = new LinearLayout(this);
-              box.setOrientation(LinearLayout.VERTICAL);
-              box.setPadding(dp(5), dp(3), dp(5), dp(3));
-              box.setBackground(round(Color.rgb(32, 32, 36)));
-              LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
-              lp.setMargins(dp(3), dp(3), dp(3), dp(3));
-              line.addView(box, lp);
               String saved = Tabs.read(this, "hub_T" + tab);
               boolean live = pid(tab) != 0;
-              text(box, "#" + tab + " • " + (saved == null ? "Trống" : new File(saved.split("#")[0]).getName()), Color.WHITE, 12);
-              ImageView pic = new ImageView(this);
-              pic.setBackgroundColor(Color.BLACK);
-              if (saved != null) { pics.put(tab, pic); frame(tab); }
-              pic.setOnClickListener(v -> open(tab));
-              box.addView(pic, new LinearLayout.LayoutParams(-1, 0, 1));
-              text(box, live ? "● Đang chạy • live" : "○ Đã dừng", live ? Color.GREEN : Color.GRAY, 11);
               String px = Tabs.read(this, "hub_proxy_T" + tab);
-              String[] c = px == null ? null : px.split(":", 4);
-              text(box, c == null || c.length < 3 ? "Proxy: tắt" : "Proxy: " + (c[0].equals("socks") ? "SOCKS5 " : "HTTP ") + c[1],
-                  px == null ? Color.LTGRAY : Color.GREEN, 11);
-              LinearLayout a = row(box, -2, 0);
-              button(a, "▶", false, () -> open(tab));
+              LinearLayout card = new LinearLayout(this);
+              card.setOrientation(LinearLayout.VERTICAL);
+              card.setPadding(dp(5), dp(4), dp(5), dp(3));
+              card.setBackground(box(CARD, live ? GOLD : LINE, 14));
+              LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+              lp.setMargins(dp(3), dp(4), dp(3), 0);
+              line.addView(card, lp);
+
+              LinearLayout head = row(card, -2, 0);
+              TextView num = label(String.valueOf(tab), live ? 0xFF191307 : Color.WHITE, 11);
+              num.setGravity(17);
+              num.setBackground(box(live ? GOLD : SOFT, 0, 9));
+              head.addView(num, new LinearLayout.LayoutParams(dp(22), dp(18)));
+              TextView name = label(saved == null ? "Trống" : new File(saved.split("#")[0]).getName(), Color.WHITE, 12);
+              name.setPadding(dp(6), 0, dp(4), 0);
+              head.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+              head.addView(label(live ? "● LIVE" : "○ TẮT", live ? 0xFF4ADE80 : MUTED, 10));
+
+              FrameLayout screen = new FrameLayout(this);
+              screen.setBackground(box(0xFF05070F, 0, 10));
+              screen.setClipToOutline(true);
+              screen.setOnClickListener(v -> open(tab));
+              LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, 0, 1);
+              sp.setMargins(0, dp(3), 0, dp(2));
+              card.addView(screen, sp);
+              if (saved != null) {
+                ImageView pic = new ImageView(this);
+                screen.addView(pic, new FrameLayout.LayoutParams(-1, -1));
+                pics.put(tab, pic);
+                frame(tab);
+              } else {
+                TextView add = label("＋  Thêm game", MUTED, 13);
+                add.setGravity(17);
+                screen.addView(add, new FrameLayout.LayoutParams(-1, -1));
+              }
+              if (px != null) {
+                String[] c = px.split(":", 4);
+                TextView tag = label(c.length < 3 ? "PROXY" : (c[0].equals("socks") ? "SOCKS5 " : "HTTP ") + c[1], 0xFF4ADE80, 9);
+                tag.setPadding(dp(5), 0, dp(5), 0);
+                tag.setBackground(box(0xCC05070F, 0, 6));
+                screen.addView(tag, new FrameLayout.LayoutParams(-2, -2, 80));
+              }
+              LinearLayout a = row(card, -2, 0);
+              button(a, "▶", !live && saved != null, () -> run(tab));
               button(a, "■", false, () -> stop(tab));
-              button(a, "🌐", px != null, () -> proxy(tab));
+              button(a, "🌐", false, () -> proxy(tab));
               button(a, "☰", false, () -> menu(tab));
             }
             void addGame() {
@@ -471,7 +540,7 @@ jobs:
                   .setItems(new String[]{"Đổi game", "Khởi động lại", "Xóa khỏi ô"}, (d, which) -> {
                     stop(tab);
                     if (which != 1) { file("hub_T" + tab).delete(); file("hub_shot_T" + tab).delete(); }
-                    if (which != 2) timer.postDelayed(() -> open(tab), 600);
+                    if (which != 2) timer.postDelayed(() -> run(tab), 600);
                   }).show();
             }
             void settings() {
@@ -547,7 +616,8 @@ jobs:
                     draw();
                   }).show();
             }
-            void open(int tab) {
+            void open(int tab) { launch(tab, false); }
+            void launch(int tab, boolean back) {
               keep(tab, true);
               Tabs.write(this, "hub_pending", String.valueOf(tab));
               String saved = Tabs.read(this, "hub_T" + tab);
@@ -555,6 +625,7 @@ jobs:
                 if (saved != null) {
                   Intent i = Intent.parseUri(saved, 0);
                   i.setClassName(this, "hub.Tabs$T" + tab);
+                  if (back) i.putExtra("hub_back", true);
                   i.setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION);
                   startActivity(i);
                   return;
