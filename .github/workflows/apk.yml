@@ -201,7 +201,7 @@ jobs:
               worker = new Thread(() -> {
                 while (true) {
                   try {
-                    Thread.sleep(120);
+                    Thread.sleep(66);
                     if (android.os.SystemClock.uptimeMillis() - lastDone > 1000) save(image);
                   } catch (Exception e) { android.util.Log.w("hub", e); }
                 }
@@ -212,7 +212,7 @@ jobs:
             /** Khung hinh da ve xong: it bi nhay hon doc bo dem dang ve. */
             public static void done(javax.microedition.lcdui.Image img) {
               long now = android.os.SystemClock.uptimeMillis();
-              if (now - lastDone < 120) return;
+              if (now - lastDone < 66) return;
               lastDone = now;
               try { save(img); } catch (Exception e) { android.util.Log.w("hub", e); }
             }
@@ -232,7 +232,7 @@ jobs:
               new android.graphics.Canvas(small).drawBitmap(src, new android.graphics.Rect(0, 0, w, h),
                   new android.graphics.Rect(0, 0, 240, sh), null);
               File tmp = new File(file.getPath() + ".tmp");
-              try (FileOutputStream o = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.JPEG, 75, o); }
+              try (FileOutputStream o = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.JPEG, 70, o); }
               tmp.renameTo(file);
             }
           }
@@ -273,7 +273,7 @@ jobs:
                 android.widget.Button g = new android.widget.Button(this);
                 g.setText("▦"); g.setAlpha(0.6f);
                 g.setOnClickListener(v -> startActivity(new Intent(this, HubActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION)));
                 android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(130, 130, android.view.Gravity.END);
                 lp.topMargin = 250;
                 addContentView(g, lp);
@@ -339,20 +339,30 @@ jobs:
           public class HubActivity extends Activity {
             int page;
             final Handler timer = new Handler(Looper.getMainLooper());
-            final java.util.HashMap<Integer, ImageView> pics = new java.util.HashMap<>();
-            final java.util.HashMap<Integer, Long> stamps = new java.util.HashMap<>();
+              final java.util.Map<Integer, ImageView> pics = new java.util.concurrent.ConcurrentHashMap<>();
+              final java.util.Map<Integer, Long> stamps = new java.util.concurrent.ConcurrentHashMap<>();
+              volatile boolean running;
             String state = "";
             final Runnable refresh = () -> { if (!state().equals(state)) draw(); timer.postDelayed(this.refresh, 1000); };
-            final Runnable frames = () -> {
-              for (int t : pics.keySet()) frame(t);
-              timer.postDelayed(this.frames, 100);
-            };
+            void startFrames() {
+              running = true;
+              Thread worker = new Thread(() -> {
+                while (running) {
+                  for (int t : pics.keySet()) frame(t);
+                  SystemClock.sleep(40);
+                }
+              });
+              worker.start();
+            }
             void frame(int tab) {
               File f = file("hub_shot_T" + tab);
               long m = f.lastModified();
-              if (m == 0 || Long.valueOf(m).equals(stamps.get(tab))) return;
+              ImageView view = pics.get(tab);
+              if (view == null || m == 0 || Long.valueOf(m).equals(stamps.get(tab))) return;
               Bitmap b = BitmapFactory.decodeFile(f.getPath());
-              if (b != null) { pics.get(tab).setImageBitmap(b); stamps.put(tab, m); }
+              if (b == null) return;
+              stamps.put(tab, m);
+              runOnUiThread(() -> view.setImageBitmap(b));
             }
             String state() {
               StringBuilder s = new StringBuilder().append(page);
@@ -361,8 +371,8 @@ jobs:
               return s.toString();
             }
 
-            @Override protected void onResume() { super.onResume(); state = ""; refresh.run(); frames.run(); }
-            @Override protected void onPause() { timer.removeCallbacks(refresh); timer.removeCallbacks(frames); file("hub_visible").delete(); super.onPause(); }
+            @Override protected void onResume() { super.onResume(); state = ""; refresh.run(); startFrames(); }
+            @Override protected void onPause() { timer.removeCallbacks(refresh); running = false; file("hub_visible").delete(); super.onPause(); }
             @Override public void onBackPressed() { moveTaskToBack(true); }
 
             File file(String n) { return new File(getFilesDir(), n); }
@@ -444,7 +454,7 @@ jobs:
               String px = Tabs.read(this, "hub_proxy_T" + tab);
               String[] c = px == null ? null : px.split(":", 4);
               text(box, c == null || c.length < 3 ? "Proxy: tắt" : "Proxy: " + (c[0].equals("socks") ? "SOCKS5 " : "HTTP ") + c[1],
-                  Color.LTGRAY, 11);
+                  px == null ? Color.LTGRAY : Color.GREEN, 11);
               LinearLayout a = row(box, -2, 0);
               button(a, "▶", false, () -> open(tab));
               button(a, "■", false, () -> stop(tab));
@@ -476,7 +486,34 @@ jobs:
                     if (!unlimited) startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                         Uri.parse("package:" + getPackageName())));
                   })
+                  .setNegativeButton("Kích thước màn hình", (d, w) -> sizes())
                   .setPositiveButton("Đóng", null).show();
+            }
+            void sizes() {
+              final String[] list = {"240 x 320", "352 x 416", "320 x 240", "480 x 800"};
+              new AlertDialog.Builder(this).setTitle("Kích thước màn hình (mọi tab)")
+                  .setItems(list, (d, which) -> setSize(list[which].split(" x "))).show();
+            }
+            void setSize(String[] wh) {
+              java.util.HashSet<String> done = new java.util.HashSet<>();
+              for (int t = 1; t <= 24; t++) {
+                String saved = Tabs.read(this, "hub_T" + t);
+                if (saved == null) continue;
+                String path = Uri.decode(saved.split("#")[0]).replace("file://", "");
+                File cfg = new File(path.replace("/converted/", "/configs/"), "config.json");
+                if (!cfg.exists() || done.contains(cfg.getPath())) continue;
+                try {
+                  String json = new String(java.nio.file.Files.readAllBytes(cfg.toPath()), "UTF-8");
+                  String out = json.replaceAll("(\"ScreenWidth\"\\s*:\\s*)\\d+", "$1" + wh[0])
+                      .replaceAll("(\"ScreenHeight\"\\s*:\\s*)\\d+", "$1" + wh[1]);
+                  if (out.contains("\"ScreenWidth\"")) {
+                    java.nio.file.Files.write(cfg.toPath(), out.getBytes("UTF-8"));
+                    done.add(cfg.getPath());
+                  }
+                } catch (Exception e) { android.util.Log.w("hub", e); }
+              }
+              Toast.makeText(this, done.isEmpty() ? "Chưa đổi được cấu hình nào"
+                  : "Đã đổi " + done.size() + " game. Khởi động lại tab để áp dụng", Toast.LENGTH_LONG).show();
             }
             void keep(int tab, boolean on) {
               Intent i = new Intent(this, Keep.class).putExtra("tab", tab).putExtra("on", on);
@@ -518,7 +555,7 @@ jobs:
                 if (saved != null) {
                   Intent i = Intent.parseUri(saved, 0);
                   i.setClassName(this, "hub.Tabs$T" + tab);
-                  i.setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                  i.setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION);
                   startActivity(i);
                   return;
                 }
