@@ -76,6 +76,8 @@ jobs:
           cv = root/'java/javax/microedition/lcdui/Canvas.java'
           s, k = re.subn(r'(offscreen\s*=\s*Image\.createImage\([^;]*\);)', r'\1 hub.Shot.watch(offscreen);', cv.read_text())
           assert k, 'Khong va duoc Canvas'
+          s, d = re.subn(r'(offscreen\.copyTo\(offscreenCopy\);)', r'{ \1 hub.Shot.done(offscreenCopy); }', s)
+          print('frame hook', d)
           s, h = re.subn(r'Display\.postEvent\(CanvasEvent\.getInstance\(Canvas\.this,\s*CanvasEvent\.HIDE_NOTIFY\)\);', ';', s)
           cv.write_text(s)
           print('canvas', k, 'hide', h)
@@ -191,26 +193,46 @@ jobs:
             static File file;
             private static javax.microedition.lcdui.Image image;
             private static Thread worker;
+            private static Bitmap small;
+            private static long lastDone;
             public static synchronized void watch(javax.microedition.lcdui.Image img) {
               image = img;
               if (worker != null) return;
               worker = new Thread(() -> {
                 while (true) {
-                  try { Thread.sleep(1500); save(); }
-                  catch (Exception e) { android.util.Log.w("hub", e); }
+                  try {
+                    Thread.sleep(120);
+                    if (android.os.SystemClock.uptimeMillis() - lastDone > 1000) save(image);
+                  } catch (Exception e) { android.util.Log.w("hub", e); }
                 }
               });
               worker.setDaemon(true);
               worker.start();
             }
-            private static void save() throws IOException {
-              javax.microedition.lcdui.Image img = image;
-              if (file == null || img == null || !new File(file.getParentFile(), "hub_visible").exists()) return;
+            /** Khung hinh da ve xong: it bi nhay hon doc bo dem dang ve. */
+            public static void done(javax.microedition.lcdui.Image img) {
+              long now = android.os.SystemClock.uptimeMillis();
+              if (now - lastDone < 120) return;
+              lastDone = now;
+              try { save(img); } catch (Exception e) { android.util.Log.w("hub", e); }
+            }
+            private static boolean watched() {
+              try (BufferedReader r = new BufferedReader(new FileReader(new File(file.getParentFile(), "hub_visible")))) {
+                int page = Integer.parseInt(r.readLine());
+                String n = file.getName();
+                return (Integer.parseInt(n.substring(n.lastIndexOf('T') + 1)) - 1) / 6 == page;
+              } catch (Exception e) { return false; }
+            }
+            private static synchronized void save(javax.microedition.lcdui.Image img) throws IOException {
+              if (file == null || img == null || !watched()) return;
               Bitmap src = img.getBitmap();
               int w = Math.min(img.getWidth(), src.getWidth()), h = Math.min(img.getHeight(), src.getHeight());
-              Bitmap small = Bitmap.createScaledBitmap(Bitmap.createBitmap(src, 0, 0, w, h), 240, Math.max(1, 240 * h / w), false);
+              int sh = Math.max(1, 240 * h / w);
+              if (small == null || small.getHeight() != sh) small = Bitmap.createBitmap(240, sh, Bitmap.Config.RGB_565);
+              new android.graphics.Canvas(small).drawBitmap(src, new android.graphics.Rect(0, 0, w, h),
+                  new android.graphics.Rect(0, 0, 240, sh), null);
               File tmp = new File(file.getPath() + ".tmp");
-              try (FileOutputStream o = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.PNG, 100, o); }
+              try (FileOutputStream o = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.JPEG, 75, o); }
               tmp.renameTo(file);
             }
           }
@@ -317,10 +339,30 @@ jobs:
           public class HubActivity extends Activity {
             int page;
             final Handler timer = new Handler(Looper.getMainLooper());
-            final Runnable refresh = () -> { draw(); timer.postDelayed(this.refresh, 2000); };
+            final java.util.HashMap<Integer, ImageView> pics = new java.util.HashMap<>();
+            final java.util.HashMap<Integer, Long> stamps = new java.util.HashMap<>();
+            String state = "";
+            final Runnable refresh = () -> { if (!state().equals(state)) draw(); timer.postDelayed(this.refresh, 1000); };
+            final Runnable frames = () -> {
+              for (int t : pics.keySet()) frame(t);
+              timer.postDelayed(this.frames, 100);
+            };
+            void frame(int tab) {
+              File f = file("hub_shot_T" + tab);
+              long m = f.lastModified();
+              if (m == 0 || Long.valueOf(m).equals(stamps.get(tab))) return;
+              Bitmap b = BitmapFactory.decodeFile(f.getPath());
+              if (b != null) { pics.get(tab).setImageBitmap(b); stamps.put(tab, m); }
+            }
+            String state() {
+              StringBuilder s = new StringBuilder().append(page);
+              for (int t = page * 6 + 1; t <= page * 6 + 6; t++)
+                s.append(pid(t) != 0).append(Tabs.read(this, "hub_T" + t)).append(Tabs.read(this, "hub_proxy_T" + t));
+              return s.toString();
+            }
 
-            @Override protected void onResume() { super.onResume(); Tabs.write(this, "hub_visible", "1"); refresh.run(); }
-            @Override protected void onPause() { timer.removeCallbacks(refresh); file("hub_visible").delete(); super.onPause(); }
+            @Override protected void onResume() { super.onResume(); state = ""; refresh.run(); frames.run(); }
+            @Override protected void onPause() { timer.removeCallbacks(refresh); timer.removeCallbacks(frames); file("hub_visible").delete(); super.onPause(); }
             @Override public void onBackPressed() { moveTaskToBack(true); }
 
             File file(String n) { return new File(getFilesDir(), n); }
@@ -355,6 +397,10 @@ jobs:
               return 0;
             }
             void draw() {
+              state = state();
+              pics.clear();
+              stamps.clear();
+              Tabs.write(this, "hub_visible", String.valueOf(page));
               LinearLayout root = new LinearLayout(this);
               root.setOrientation(LinearLayout.VERTICAL);
               root.setBackgroundColor(Color.rgb(18, 18, 20));
@@ -391,7 +437,7 @@ jobs:
               text(box, "#" + tab + " • " + (saved == null ? "Trống" : new File(saved.split("#")[0]).getName()), Color.WHITE, 12);
               ImageView pic = new ImageView(this);
               pic.setBackgroundColor(Color.BLACK);
-              if (saved != null) pic.setImageBitmap(BitmapFactory.decodeFile(file("hub_shot_T" + tab).getPath()));
+              if (saved != null) { pics.put(tab, pic); frame(tab); }
               pic.setOnClickListener(v -> open(tab));
               box.addView(pic, new LinearLayout.LayoutParams(-1, 0, 1));
               text(box, live ? "● Đang chạy • live" : "○ Đã dừng", live ? Color.GREEN : Color.GRAY, 11);
