@@ -269,6 +269,7 @@ jobs:
             public static class Tab extends MicroActivity {
               @Override public void onCreate(Bundle b) {
                 String name = getClass().getSimpleName();
+                write(this, "hub_alive_" + name, String.valueOf(android.os.Process.myPid()));
                 if (getIntent().getBooleanExtra("hub_back", false)) {
                   getIntent().removeExtra("hub_back");
                   new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> startActivity(
@@ -376,7 +377,7 @@ jobs:
             String state() {
               StringBuilder s = new StringBuilder().append(page);
               for (int t = page * 6 + 1; t <= page * 6 + 6; t++)
-                s.append(pid(t) != 0).append(Tabs.read(this, "hub_T" + t)).append(Tabs.read(this, "hub_proxy_T" + t));
+                s.append(alive(t)).append(Tabs.read(this, "hub_T" + t)).append(Tabs.read(this, "hub_proxy_T" + t));
               return s.toString();
             }
 
@@ -384,10 +385,10 @@ jobs:
               if (!queue.isEmpty()) timer.postDelayed(() -> { Integer t = queue.poll(); if (t != null) launch(t, true); }, 800);
             }
             static final java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
-            void run(int tab) { launch(tab, pid(tab) == 0 && file("hub_T" + tab).exists()); }
+            void run(int tab) { launch(tab, !alive(tab) && file("hub_T" + tab).exists()); }
             void runAll() {
               queue.clear();
-              for (int t = 1; t <= 24; t++) if (file("hub_T" + t).exists() && pid(t) == 0) queue.add(t);
+              for (int t = 1; t <= 24; t++) if (file("hub_T" + t).exists() && !alive(t)) queue.add(t);
               Integer first = queue.poll();
               if (first != null) launch(first, true);
               else Toast.makeText(this, "Không có tab nào cần chạy", Toast.LENGTH_SHORT).show();
@@ -432,6 +433,10 @@ jobs:
                 if (p.processName.endsWith(":tab" + tab)) return p.pid;
               return 0;
             }
+            boolean alive(int tab) {
+              int p = pid(tab);
+              return p != 0 && String.valueOf(p).equals(Tabs.read(this, "hub_alive_T" + tab));
+            }
             void draw() {
               state = state();
               pics.clear();
@@ -454,15 +459,14 @@ jobs:
               title.setLetterSpacing(0.12f);
               names.addView(title);
               int on = 0;
-              for (int t = page * 6 + 1; t <= page * 6 + 6; t++) if (pid(t) != 0) on++;
+              for (int t = page * 6 + 1; t <= page * 6 + 6; t++) if (alive(t)) on++;
               names.addView(label("● " + on + "/6 đang chạy", on > 0 ? 0xFF4ADE80 : MUTED, 11));
               head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
               LinearLayout tools = new LinearLayout(this);
               head.addView(tools, new LinearLayout.LayoutParams(dp(150), -2));
               button(tools, "＋", true, this::addGame);
               button(tools, "⚙", false, this::settings);
-              button(tools, "ⓘ", false, () -> new AlertDialog.Builder(this).setTitle("J2ME Hub")
-                  .setMessage("Lõi giả lập: J2ME-Loader (Apache 2.0).\n24 tab, mỗi tab một tiến trình.").setPositiveButton("Đóng", null).show());
+              button(tools, "ⓘ", false, this::about);
 
               LinearLayout pages = row(root, -2, 0);
               pages.setBackground(box(0xFF121829, LINE, 14));
@@ -480,7 +484,7 @@ jobs:
             }
             void card(LinearLayout line, int tab) {
               String saved = Tabs.read(this, "hub_T" + tab);
-              boolean live = pid(tab) != 0;
+              boolean live = alive(tab);
               String px = Tabs.read(this, "hub_proxy_T" + tab);
               LinearLayout card = new LinearLayout(this);
               card.setOrientation(LinearLayout.VERTICAL);
@@ -529,6 +533,30 @@ jobs:
               button(a, "■", false, () -> stop(tab));
               button(a, "🌐", false, () -> proxy(tab));
               button(a, "☰", false, () -> menu(tab));
+            }
+            void about() {
+              StringBuilder s = new StringBuilder();
+              if (Build.VERSION.SDK_INT >= 30) {
+                String[] why = {"không rõ", "game tự thoát", "bị hệ thống kill (signal)", "thiếu RAM", "lỗi Java", "lỗi native",
+                    "treo (ANR)", "lỗi khởi tạo", "đổi quyền", "dùng quá tài nguyên", "bạn/hệ thống yêu cầu tắt", "user bị dừng",
+                    "tiến trình phụ thuộc chết", "lý do khác", "bị đóng băng"};
+                int count = 0;
+                for (ApplicationExitInfo e : ((ActivityManager) getSystemService(ACTIVITY_SERVICE))
+                    .getHistoricalProcessExitReasons(getPackageName(), 0, 64)) {
+                  String n = e.getProcessName();
+                  if (!n.contains(":tab") || count++ >= 10) continue;
+                  int r = e.getReason();
+                  s.append(android.text.format.DateFormat.format("HH:mm:ss", e.getTimestamp())).append(' ')
+                      .append(n.substring(n.indexOf(':') + 1)).append(": ").append(r >= 0 && r < why.length ? why[r] : String.valueOf(r))
+                      .append(" [").append(r).append('/').append(e.getStatus()).append("] ")
+                      .append(e.getDescription() == null ? "" : e.getDescription()).append("\n\n");
+                }
+              }
+              new AlertDialog.Builder(this).setTitle("Nhật ký tab bị tắt")
+                  .setMessage((s.length() == 0 ? "Chưa có dữ liệu." : s.toString())
+                      + "\nMáy: " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
+                      + "\nLõi: J2ME-Loader (Apache 2.0)")
+                  .setPositiveButton("Đóng", null).show();
             }
             void addGame() {
               for (int t = 1; t <= 24; t++)
@@ -676,7 +704,7 @@ jobs:
                     public void onServiceConnected(ComponentName n, IBinder s) {}
                     public void onServiceDisconnected(ComponentName n) {}
                   };
-                  bindService(new Intent(this, Class.forName("hub.Keep$S" + tab)), c, BIND_AUTO_CREATE | BIND_IMPORTANT);
+                  bindService(new Intent(this, Class.forName("hub.Keep$S" + tab)), c, BIND_AUTO_CREATE | BIND_IMPORTANT | BIND_ABOVE_CLIENT);
                   bound.put(tab, c);
                 } catch (ClassNotFoundException e) { throw new RuntimeException(e); }
                 else if (!i.getBooleanExtra("on", false) && bound.containsKey(tab)) unbindService(bound.remove(tab));
