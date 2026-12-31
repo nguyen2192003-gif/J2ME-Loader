@@ -73,7 +73,7 @@ jobs:
           add += '<service android:name="hub.Keep" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User started emulator sessions"/></service>\n'
           perms = ''.join(f'<uses-permission android:name="android.permission.{n}"/>\n' for n in ['FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'])
           x = x.replace('<application', perms + '<application', 1)
-          add += '''<activity android:name="hub.HubActivity" android:exported="true" android:alwaysRetainTaskState="true" android:label="Boutique" android:icon="@drawable/hub_icon" android:roundIcon="@drawable/hub_icon">
+          add += '''<activity android:name="hub.HubActivity" android:exported="true" android:alwaysRetainTaskState="true" android:label="Vexel" android:icon="@drawable/hub_icon" android:roundIcon="@drawable/hub_icon">
           <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
           </activity>
           '''
@@ -108,41 +108,33 @@ jobs:
           PY
           python3 patch.py
           mkdir -p app/src/main/java/hub app/src/main/res/drawable
-          cat > app/src/main/res/drawable/hub_chibi.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="320dp" android:height="400dp" android:viewportWidth="200" android:viewportHeight="250">
-            <path android:fillColor="#FF6B3F5E" android:pathData="M22,95a78,80 0,1 0,156 0a78,80 0,1 0,-156 0z"/>
-            <path android:fillColor="#FF6B3F5E" android:pathData="M14,140a18,38 0,1 0,36 0a18,38 0,1 0,-36 0z"/>
-            <path android:fillColor="#FF6B3F5E" android:pathData="M150,140a18,38 0,1 0,36 0a18,38 0,1 0,-36 0z"/>
-            <path android:fillColor="#FFFF8FB1" android:pathData="M72,160L128,160L150,222L50,222Z"/>
-            <path android:fillColor="#FFFFE0CC" android:pathData="M52,184a10,18 0,1 0,20 0a10,18 0,1 0,-20 0z"/>
-            <path android:fillColor="#FFFFE0CC" android:pathData="M128,184a10,18 0,1 0,20 0a10,18 0,1 0,-20 0z"/>
-            <path android:fillColor="#FFFFE0CC" android:pathData="M75,232a9,14 0,1 0,18 0a9,14 0,1 0,-18 0z"/>
-            <path android:fillColor="#FFFFE0CC" android:pathData="M107,232a9,14 0,1 0,18 0a9,14 0,1 0,-18 0z"/>
-            <path android:fillColor="#FFFFE0CC" android:pathData="M38,108a62,56 0,1 0,124 0a62,56 0,1 0,-124 0z"/>
-            <path android:fillColor="#FF6B3F5E" android:pathData="M38,100Q45,38 100,38Q158,38 162,100Q138,92 126,68Q108,98 38,100Z"/>
-            <path android:fillColor="#FF3A2440" android:pathData="M66,116a10,14 0,1 0,20 0a10,14 0,1 0,-20 0z"/>
-            <path android:fillColor="#FF3A2440" android:pathData="M114,116a10,14 0,1 0,20 0a10,14 0,1 0,-20 0z"/>
-            <path android:fillColor="#FFFFFFFF" android:pathData="M75,110a4,5 0,1 0,8 0a4,5 0,1 0,-8 0z"/>
-            <path android:fillColor="#FFFFFFFF" android:pathData="M123,110a4,5 0,1 0,8 0a4,5 0,1 0,-8 0z"/>
-            <path android:fillColor="#80FF6F91" android:pathData="M49,134a11,6 0,1 0,22 0a11,6 0,1 0,-22 0z"/>
-            <path android:fillColor="#80FF6F91" android:pathData="M129,134a11,6 0,1 0,22 0a11,6 0,1 0,-22 0z"/>
-            <path android:fillColor="#FFC2506E" android:pathData="M90,138Q100,152 110,138Z"/>
-            <path android:fillColor="#FFE8B84A" android:pathData="M70,52L52,38L52,66ZM70,52L90,40L88,66Z"/>
-            <path android:fillColor="#FFFFF3D0" android:pathData="M64,52a6,6 0,1 0,12 0a6,6 0,1 0,-12 0z"/>
-            <path android:fillColor="#FFE8B84A" android:pathData="M140,196h34l4,34h-42z"/>
-            <path android:fillColor="#FFFFF3D0" android:pathData="M148,198q9,-18 18,0l-4,0q-5,-10 -10,0z"/>
-          </vector>
-          EOF
           cat > app/src/main/res/drawable/hub_icon.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-            <path android:fillColor="#FF151B30" android:pathData="M30,4h48q26,0 26,26v48q0,26 -26,26h-48q-26,0 -26,-26v-48q0,-26 26,-26z"/>
-            <path android:fillColor="#FFFFF3D0" android:pathData="M36,27h16q3,0 3,3v10q0,3 -3,3h-16q-3,0 -3,-3v-10q0,-3 3,-3z"/>
-            <path android:fillColor="#FFE8B84A" android:pathData="M59,27h16q3,0 3,3v10q0,3 -3,3h-16q-3,0 -3,-3v-10q0,-3 3,-3z"/>
-            <path android:fillColor="#FFE8B84A" android:pathData="M36,46h16q3,0 3,3v10q0,3 -3,3h-16q-3,0 -3,-3v-10q0,-3 3,-3z"/>
-            <path android:fillColor="#FFE8B84A" android:pathData="M59,46h16q3,0 3,3v10q0,3 -3,3h-16q-3,0 -3,-3v-10q0,-3 3,-3z"/>
-            <path android:fillColor="#FFE8B84A" android:pathData="M36,65h16q3,0 3,3v10q0,3 -3,3h-16q-3,0 -3,-3v-10q0,-3 3,-3z"/>
-            <path android:fillColor="#FFE8B84A" android:pathData="M59,65h16q3,0 3,3v10q0,3 -3,3h-16q-3,0 -3,-3v-10q0,-3 3,-3z"/>
-            <path android:fillColor="#FF0B1020" android:pathData="M40,30.5l9,4.5l-9,4.5z"/>
+            <path android:fillColor="#FF0A0620" android:pathData="M30,4h48q26,0 26,26v48q0,26 -26,26h-48q-26,0 -26,-26v-48q0,-26 26,-26z"/>
+            <path android:strokeColor="#FF7A3CFF" android:strokeWidth="2.5" android:fillColor="#00000000" android:pathData="M31,10h46q21,0 21,21v46q0,21 -21,21h-46q-21,0 -21,-21v-46q0,-21 21,-21z"/>
+            <group android:translateX="4.199999999999999" android:translateY="6">
+              <path android:fillColor="#FF26104F" android:pathData="M24,30L42,30L54,62L66,30L84,30L62,80L46,80Z"/>
+            </group>
+            <group android:translateX="3.5" android:translateY="5">
+              <path android:fillColor="#FF26104F" android:pathData="M24,30L42,30L54,62L66,30L84,30L62,80L46,80Z"/>
+            </group>
+            <group android:translateX="2.8" android:translateY="4">
+              <path android:fillColor="#FF26104F" android:pathData="M24,30L42,30L54,62L66,30L84,30L62,80L46,80Z"/>
+            </group>
+            <group android:translateX="2.0999999999999996" android:translateY="3">
+              <path android:fillColor="#FF3B1C78" android:pathData="M24,30L42,30L54,62L66,30L84,30L62,80L46,80Z"/>
+            </group>
+            <group android:translateX="1.4" android:translateY="2">
+              <path android:fillColor="#FF3B1C78" android:pathData="M24,30L42,30L54,62L66,30L84,30L62,80L46,80Z"/>
+            </group>
+            <group android:translateX="0.7" android:translateY="1">
+              <path android:fillColor="#FF3B1C78" android:pathData="M24,30L42,30L54,62L66,30L84,30L62,80L46,80Z"/>
+            </group>
+            <path android:fillColor="#FF29E6FF" android:pathData="M24,30L42,30L54,62L54,80L46,80Z"/>
+            <path android:fillColor="#FFE23BFF" android:pathData="M66,30L84,30L62,80L54,80L54,62Z"/>
+            <path android:fillColor="#FFFFFFFF" android:pathData="M24,30L42,30L43,33L25.5,33Z"/>
+            <path android:fillColor="#FFFFFFFF" android:pathData="M66,30L84,30L82.5,33L65,33Z"/>
+            <path android:fillColor="#FFFFE08A" android:pathData="M78,14l2,6l6,2l-6,2l-2,6l-2,-6l-6,-2l6,-2z"/>
           </vector>
           EOF
           cat > app/src/main/java/hub/Net.java <<'EOF'
@@ -316,6 +308,85 @@ jobs:
               try (FileOutputStream o = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.JPEG, 70, o); }
               tmp.renameTo(file);
             }
+          }
+          EOF
+          cat > app/src/main/java/hub/Neon.java <<'EOF'
+          package hub;
+          import android.graphics.*;
+          import android.graphics.drawable.Drawable;
+          import android.os.SystemClock;
+
+          /** Nen dong: chu VEXEL 3D va den chay. Chi ve khi luoi dang hien. */
+          public final class Neon extends Drawable {
+            private static Neon one;
+            private final float d;
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Matrix m = new Matrix();
+            private final Runnable tick = this::invalidateSelf;
+            private Shader sky, shine;
+            private float size;
+            private Neon(float density) { d = density; }
+            static Neon get(float density) {
+              if (one == null) one = new Neon(density);
+              return one;
+            }
+            @Override protected void onBoundsChange(Rect b) {
+              sky = new LinearGradient(0, 0, 0, b.height(), new int[]{0xFF07051A, 0xFF25104A, 0xFF070B1E}, null, Shader.TileMode.CLAMP);
+              p.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC));
+              p.setTextSize(100);
+              size = 100 * b.width() * 0.86f / p.measureText("VEXEL");
+              shine = new LinearGradient(0, 0, b.width() * 0.6f, b.width() * 0.15f,
+                  new int[]{0xFF29E6FF, 0xFF7A3CFF, 0xFFFFFFFF, 0xFFE23BFF, 0xFF29E6FF}, null, Shader.TileMode.REPEAT);
+            }
+            @Override public void draw(Canvas c) {
+              float w = getBounds().width(), h = getBounds().height();
+              long t = SystemClock.uptimeMillis();
+              p.reset(); p.setAntiAlias(true);
+              p.setShader(sky); c.drawRect(0, 0, w, h, p); p.setShader(null);
+              // san luoi phoi canh
+              float top = h * 0.62f, move = (t % 1500) / 1500f;
+              p.setStrokeWidth(d); p.setColor(0x557A3CFF);
+              for (int i = -8; i <= 8; i++) c.drawLine(w / 2 + i * w * 0.04f, top, w / 2 + i * w * 0.22f, h, p);
+              for (int i = 0; i < 10; i++) {
+                float k = (i + move) / 10f, yy = top + (h - top) * k * k;
+                c.drawLine(0, yy, w, yy, p);
+              }
+              // sao bay
+              for (int i = 0; i < 36; i++) {
+                float x = (i * 137 % 100) / 100f * w, yy = h - ((i * 71 % 100) / 100f * h + t * (0.01f + i % 5 * 0.004f)) % h;
+                p.setColor(i % 2 == 0 ? 0xAA29E6FF : 0xAAE23BFF);
+                c.drawCircle(x, yy, d * (1 + i % 3), p);
+              }
+              // chu 3D
+              p.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC));
+              p.setTextSize(size); p.setTextAlign(Paint.Align.CENTER);
+              float x = w / 2, base = h * 0.52f + (float) Math.sin(t / 700.0) * 6 * d;
+              for (int i = 8; i > 0; i--) {
+                p.setColor(Color.rgb(40 + (8 - i) * 6, 12, 90 + (8 - i) * 10));
+                c.drawText("VEXEL", x + i * d, base + i * d, p);
+              }
+              m.setTranslate((t % 2400) / 2400f * w * 0.6f, 0);
+              shine.setLocalMatrix(m);
+              p.setShader(shine);
+              p.setShadowLayer(14 * d, 0, 0, 0xFF29E6FF);
+              c.drawText("VEXEL", x, base, p);
+              p.clearShadowLayer(); p.setShader(null);
+              // den chay quanh vien
+              float len = 2 * (w + h);
+              for (int i = 0; i < 24; i++) {
+                float s = (t * 0.25f * d + (i % 12) * 9 * d + (i / 12) * len / 2) % len;
+                float px = s < w ? s : s < w + h ? w : s < 2 * w + h ? 2 * w + h - s : 0;
+                float py = s < w ? 0 : s < w + h ? s - w : s < 2 * w + h ? h : len - s;
+                p.setColor(i < 12 ? 0x29E6FF : 0xE23BFF);
+                p.setAlpha(40 + (i % 12) * 19);
+                c.drawCircle(px, py, 3 * d, p);
+              }
+              unscheduleSelf(tick);
+              scheduleSelf(tick, t + 40);
+            }
+            @Override public void setAlpha(int a) {}
+            @Override public void setColorFilter(ColorFilter f) {}
+            @Override public int getOpacity() { return PixelFormat.OPAQUE; }
           }
           EOF
           cat > app/src/main/java/hub/Why.java <<'EOF'
@@ -519,7 +590,7 @@ jobs:
 
             File file(String n) { return new File(getFilesDir(), n); }
             int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
-            static final int GOLD = 0xFFE8B84A, CARD = 0x8C1A2138, LINE = 0xFF2C3558, SOFT = 0xFF252E4A, MUTED = 0xFF8B94B2;
+            static final int GOLD = 0xFFE8B84A, CARD = 0x701A2138, LINE = 0xFF2C3558, SOFT = 0xFF252E4A, MUTED = 0xFF8B94B2;
             GradientDrawable round(int color) { return box(color, 0, 14); }
             GradientDrawable box(int color, int stroke, int radius) {
               GradientDrawable g = new GradientDrawable();
@@ -575,14 +646,7 @@ jobs:
               getWindow().setNavigationBarColor(0xFF151B30);
               LinearLayout root = new LinearLayout(this);
               root.setOrientation(LinearLayout.VERTICAL);
-              android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-                  new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF2A1B3D, 0xFF151B30}),
-                  getDrawable(getResources().getIdentifier("hub_chibi", "drawable", getPackageName()))});
-              if (Build.VERSION.SDK_INT >= 23) {
-                bg.setLayerGravity(1, 17);
-                bg.setLayerSize(1, dp(320), dp(400));
-              }
-              root.setBackground(bg);
+              root.setBackground(Neon.get(getResources().getDisplayMetrics().density));
               root.setFitsSystemWindows(true);
               root.setPadding(dp(6), 0, dp(6), dp(4));
 
@@ -590,7 +654,7 @@ jobs:
               head.setPadding(dp(4), dp(6), 0, dp(4));
               LinearLayout names = new LinearLayout(this);
               names.setOrientation(LinearLayout.VERTICAL);
-              TextView title = label("BOUTIQUE", GOLD, 20);
+              TextView title = label("VEXEL", GOLD, 20);
               title.setTypeface(Typeface.DEFAULT_BOLD);
               title.setLetterSpacing(0.12f);
               names.addView(title);
@@ -650,7 +714,7 @@ jobs:
               head.addView(label(live ? "● " + ram(pid(tab)) + " MB" : "○ TẮT", live ? 0xFF4ADE80 : MUTED, 10));
 
               FrameLayout screen = new FrameLayout(this);
-              screen.setBackground(box(0x6605070F, 0, 10));
+              screen.setBackground(box(0x5505070F, 0, 10));
               screen.setClipToOutline(true);
               screen.setOnClickListener(v -> open(tab));
               LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, 0, 1);
@@ -864,7 +928,7 @@ jobs:
                     new NotificationChannel("hub", "Treo game", NotificationManager.IMPORTANCE_LOW));
                 b = new Notification.Builder(this, "hub");
               } else b = new Notification.Builder(this);
-              Notification n = b.setContentTitle("Boutique đang treo game").setSmallIcon(android.R.drawable.ic_media_play).build();
+              Notification n = b.setContentTitle("Vexel đang treo game").setSmallIcon(android.R.drawable.ic_media_play).build();
               if (Build.VERSION.SDK_INT >= 34) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
               else startForeground(7, n);
               wake = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hub:keep");
@@ -884,7 +948,7 @@ jobs:
               } else b = new Notification.Builder(this);
               PendingIntent open = PendingIntent.getActivity(this, tab, new Intent(this, HubActivity.class),
                   PendingIntent.FLAG_IMMUTABLE);
-              nm.notify(100 + tab, b.setContentTitle("Tab " + tab + " đã tắt").setContentText("Bấm để mở Boutique")
+              nm.notify(100 + tab, b.setContentTitle("Tab " + tab + " đã tắt").setContentText("Bấm để mở Vexel")
                   .setSmallIcon(android.R.drawable.stat_notify_error).setContentIntent(open).setAutoCancel(true).build());
             }
             @Override public int onStartCommand(Intent i, int f, int id) {
