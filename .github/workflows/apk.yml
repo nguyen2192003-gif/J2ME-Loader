@@ -68,7 +68,7 @@ jobs:
           print('launchMode removed', lm)
           tag = re.search(r'<activity\b[^>]*?MicroActivity"[^>]*?>', x, re.S).group(0).rstrip('>').rstrip('/')
           tag = re.sub(r'\s+android:(name|process|launchMode|taskAffinity)="[^"]*"', '', tag)
-          add = ''.join(f'{tag} android:name="hub.Tabs$T{i}" android:process=":tab{i}" android:taskAffinity="hub.tab{i}" android:launchMode="singleTask" android:excludeFromRecents="true"/>\n' for i in range(1, 25))
+          add = ''.join(f'{tag} android:name="hub.Tabs$T{i}" android:process=":tab{i}" android:taskAffinity="hub.tab{i}" android:launchMode="singleTask"/>\n' for i in range(1, 25))
           add += ''.join(f'<service android:name="hub.Keep$S{i}" android:process=":tab{i}" android:exported="false"/>\n' for i in range(1, 25))
           add += '<service android:name="hub.Keep" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User started emulator sessions"/></service>\n'
           perms = ''.join(f'<uses-permission android:name="android.permission.{n}"/>\n' for n in ['FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'])
@@ -344,6 +344,10 @@ jobs:
             }
             public static class Tab extends MicroActivity {
               private static boolean started;
+              @Override public void finish() {
+                Why.note("CO LENH DONG GAME (finish)");
+                super.finish();
+              }
               @Override public void onDestroy() {
                 Why.note("MAN HINH GAME BI HUY, finishing=" + isFinishing());
                 super.onDestroy();
