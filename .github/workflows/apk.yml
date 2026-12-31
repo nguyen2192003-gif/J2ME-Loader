@@ -1,4 +1,3 @@
-
 name: APK
 on: [push, workflow_dispatch]
 jobs:
@@ -74,7 +73,7 @@ jobs:
           add += '<service android:name="hub.Keep" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User started emulator sessions"/></service>\n'
           perms = ''.join(f'<uses-permission android:name="android.permission.{n}"/>\n' for n in ['FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'])
           x = x.replace('<application', perms + '<application', 1)
-          add += '''<activity android:name="hub.HubActivity" android:exported="true" android:label="J2ME Hub">
+          add += '''<activity android:name="hub.HubActivity" android:exported="true" android:label="MultiJar" android:icon="@drawable/hub_icon" android:roundIcon="@drawable/hub_icon">
           <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
           </activity>
           '''
@@ -92,6 +91,10 @@ jobs:
           assert k, 'Khong va duoc Canvas'
           s, d = re.subn(r'(offscreen\.copyTo\(offscreenCopy\);)', r'{ \1 hub.Shot.done(offscreenCopy); }', s)
           print('frame hook', d)
+          s, e = re.subn(r'((?:void|boolean)\s+(?:flushBuffer|repaintScreen)\s*\([^)]*\)\s*\{)', r'\1 hub.Shot.pace();', s)
+          s, g = re.subn(r'(Graphics\s+\w+\s*=\s*offscreen\.getSingleGraphics\(\);)', r'hub.Shot.pace(); \1', s)
+          assert e + g, 'Khong gan duoc gioi han khung hinh'
+          print('pace hook', e, g)
           s, h = re.subn(r'Display\.postEvent\(CanvasEvent\.getInstance\(Canvas\.this,\s*CanvasEvent\.HIDE_NOTIFY\)\);', ';', s)
           cv.write_text(s)
           print('canvas', k, 'hide', h)
@@ -99,7 +102,19 @@ jobs:
           print('patched', n)
           PY
           python3 patch.py
-          mkdir -p app/src/main/java/hub
+          mkdir -p app/src/main/java/hub app/src/main/res/drawable
+          cat > app/src/main/res/drawable/hub_icon.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#FF151B30" android:pathData="M30,4h48q26,0 26,26v48q0,26 -26,26h-48q-26,0 -26,-26v-48q0,-26 26,-26z"/>
+            <path android:fillColor="#FFFFF3D0" android:pathData="M36,27h16q3,0 3,3v10q0,3 -3,3h-16q-3,0 -3,-3v-10q0,-3 3,-3z"/>
+            <path android:fillColor="#FFE8B84A" android:pathData="M59,27h16q3,0 3,3v10q0,3 -3,3h-16q-3,0 -3,-3v-10q0,-3 3,-3z"/>
+            <path android:fillColor="#FFE8B84A" android:pathData="M36,46h16q3,0 3,3v10q0,3 -3,3h-16q-3,0 -3,-3v-10q0,-3 3,-3z"/>
+            <path android:fillColor="#FFE8B84A" android:pathData="M59,46h16q3,0 3,3v10q0,3 -3,3h-16q-3,0 -3,-3v-10q0,-3 3,-3z"/>
+            <path android:fillColor="#FFE8B84A" android:pathData="M36,65h16q3,0 3,3v10q0,3 -3,3h-16q-3,0 -3,-3v-10q0,-3 3,-3z"/>
+            <path android:fillColor="#FFE8B84A" android:pathData="M59,65h16q3,0 3,3v10q0,3 -3,3h-16q-3,0 -3,-3v-10q0,-3 3,-3z"/>
+            <path android:fillColor="#FF0B1020" android:pathData="M40,30.5l9,4.5l-9,4.5z"/>
+          </vector>
+          EOF
           cat > app/src/main/java/hub/Net.java <<'EOF'
           package hub;
           import java.io.*; import java.net.*; import java.util.Base64;
@@ -209,13 +224,30 @@ jobs:
             private static Thread worker;
             private static Bitmap small;
             private static long lastDone;
+            private static volatile int gap = 33;
+            private static long lastPace, checked;
+            private static boolean slow;
+            /** An app hoac tat man hinh: game chi ve toi da 5 hinh/giay. */
+            public static void pace() {
+              if (file == null || android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return;
+              long now = android.os.SystemClock.uptimeMillis();
+              if (now - checked > 1000) {
+                checked = now;
+                File dir = file.getParentFile();
+                slow = !new File(dir, "hub_front").exists() && !new File(dir, "hub_nosave").exists();
+              }
+              long wait = 200 - (now - lastPace);
+              if (!slow || now - lastPace < 30) return;
+              if (wait > 0) android.os.SystemClock.sleep(wait);
+              lastPace = android.os.SystemClock.uptimeMillis();
+            }
             public static synchronized void watch(javax.microedition.lcdui.Image img) {
               image = img;
               if (worker != null) return;
               worker = new Thread(() -> {
                 while (true) {
                   try {
-                    Thread.sleep(50);
+                    Thread.sleep(gap);
                     if (android.os.SystemClock.uptimeMillis() - lastDone > 1000) save(image);
                   } catch (Exception e) { android.util.Log.w("hub", e); }
                 }
@@ -226,7 +258,7 @@ jobs:
             /** Khung hinh da ve xong: it bi nhay hon doc bo dem dang ve. */
             public static void done(javax.microedition.lcdui.Image img) {
               long now = android.os.SystemClock.uptimeMillis();
-              if (now - lastDone < 50) return;
+              if (now - lastDone < gap) return;
               lastDone = now;
               try { save(img); } catch (Exception e) { android.util.Log.w("hub", e); }
             }
@@ -234,6 +266,9 @@ jobs:
               try (BufferedReader r = new BufferedReader(new FileReader(new File(file.getParentFile(), "hub_visible")))) {
                 int page = Integer.parseInt(r.readLine());
                 String n = file.getName();
+                try (BufferedReader f = new BufferedReader(new FileReader(new File(file.getParentFile(), "hub_fps")))) {
+                  gap = 1000 / Integer.parseInt(f.readLine());
+                } catch (Exception ignored) { gap = 33; }
                 return (Integer.parseInt(n.substring(n.lastIndexOf('T') + 1)) - 1) / 6 == page;
               } catch (Exception e) { return false; }
             }
@@ -340,8 +375,8 @@ jobs:
               }
             private final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
               private boolean visible;
-              @Override public void onResume() { super.onResume(); visible = true; }
-              @Override public void onPause() { visible = false; super.onPause(); }
+              @Override public void onResume() { super.onResume(); visible = true; write(this, "hub_front", "1"); }
+              @Override public void onPause() { visible = false; new File(getFilesDir(), "hub_front").delete(); super.onPause(); }
               private void shot() {
                 timer.postDelayed(() -> {
                   if (isDestroyed()) return;
@@ -427,11 +462,11 @@ jobs:
             String state() {
               StringBuilder s = new StringBuilder().append(page);
               for (int t = page * 6 + 1; t <= page * 6 + 6; t++)
-                s.append(alive(t)).append(Tabs.read(this, "hub_T" + t)).append(Tabs.read(this, "hub_proxy_T" + t));
+                s.append(Tabs.read(this, "hub_name_T" + t)).append(alive(t)).append(Tabs.read(this, "hub_T" + t)).append(Tabs.read(this, "hub_proxy_T" + t));
               return s.toString();
             }
 
-            @Override protected void onResume() { super.onResume(); state = ""; refresh.run(); startFrames();
+            @Override protected void onResume() { super.onResume(); Tabs.write(this, "hub_front", "1"); state = ""; refresh.run(); startFrames();
               if (!queue.isEmpty()) timer.postDelayed(() -> { Integer t = queue.poll(); if (t != null) launch(t, true); }, 800);
             }
             static final java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
@@ -443,7 +478,7 @@ jobs:
               if (first != null) launch(first, true);
               else Toast.makeText(this, "Không có tab nào cần chạy", Toast.LENGTH_SHORT).show();
             }
-            @Override protected void onPause() { timer.removeCallbacks(refresh); running = false; file("hub_visible").delete(); super.onPause(); }
+            @Override protected void onPause() { timer.removeCallbacks(refresh); running = false; file("hub_visible").delete(); file("hub_front").delete(); super.onPause(); }
             @Override public void onBackPressed() { moveTaskToBack(true); }
 
             File file(String n) { return new File(getFilesDir(), n); }
@@ -504,7 +539,7 @@ jobs:
               head.setPadding(dp(4), dp(6), 0, dp(4));
               LinearLayout names = new LinearLayout(this);
               names.setOrientation(LinearLayout.VERTICAL);
-              TextView title = label("J2ME HUB", GOLD, 20);
+              TextView title = label("MULTIJAR", GOLD, 20);
               title.setTypeface(Typeface.DEFAULT_BOLD);
               title.setLetterSpacing(0.12f);
               names.addView(title);
@@ -549,7 +584,9 @@ jobs:
               num.setGravity(17);
               num.setBackground(box(live ? GOLD : SOFT, 0, 9));
               head.addView(num, new LinearLayout.LayoutParams(dp(22), dp(18)));
-              TextView name = label(saved == null ? "Trống" : new File(saved.split("#")[0]).getName(), Color.WHITE, 12);
+              String title = Tabs.read(this, "hub_name_T" + tab);
+              if (title == null) title = saved == null ? "Trống" : new File(saved.split("#")[0]).getName();
+              TextView name = label(title, Color.WHITE, 12);
               name.setPadding(dp(6), 0, dp(4), 0);
               head.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
               head.addView(label(live ? "● LIVE" : "○ TẮT", live ? 0xFF4ADE80 : MUTED, 10));
@@ -620,17 +657,43 @@ jobs:
             }
             void menu(int tab) {
               new AlertDialog.Builder(this).setTitle("Tab " + tab)
-                  .setItems(new String[]{"Đổi game", "Khởi động lại", "Xóa khỏi ô"}, (d, which) -> {
+                  .setItems(new String[]{"Đặt tên ô", "Đổi game", "Khởi động lại", "Xóa khỏi ô"}, (d, which) -> {
+                    if (which == 0) { rename(tab); return; }
                     stop(tab);
-                    if (which != 1) { file("hub_T" + tab).delete(); file("hub_shot_T" + tab).delete(); }
-                    if (which != 2) timer.postDelayed(() -> run(tab), 600);
+                    if (which != 2) { file("hub_T" + tab).delete(); file("hub_shot_T" + tab).delete(); file("hub_name_T" + tab).delete(); }
+                    if (which != 3) timer.postDelayed(() -> run(tab), 600);
                   }).show();
+            }
+            void rename(int tab) {
+              EditText e = new EditText(this);
+              e.setHint("Tên tài khoản / nhân vật");
+              e.setText(Tabs.read(this, "hub_name_T" + tab));
+              new AlertDialog.Builder(this).setTitle("Tên tab " + tab).setView(e)
+                  .setNegativeButton("Huỷ", null)
+                  .setPositiveButton("Lưu", (d, w) -> {
+                    String v = e.getText().toString().trim();
+                    if (v.isEmpty()) file("hub_name_T" + tab).delete(); else Tabs.write(this, "hub_name_T" + tab, v);
+                    draw();
+                  }).show();
+            }
+            void speed() {
+              new AlertDialog.Builder(this).setTitle("Số hình/giây trong ô (thấp = mát máy, mặc định 30)")
+                  .setItems(new String[]{"10", "20", "30"}, (d, which) ->
+                      Tabs.write(this, "hub_fps", new String[]{"10", "20", "30"}[which])).show();
+            }
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
             }
             void settings() {
               boolean unlimited = ((PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName());
               new AlertDialog.Builder(this).setTitle("Chạy ngầm")
-                  .setMultiChoiceItems(new String[]{"Chạy ngầm tối đa (âm thanh im lặng)"},
-                      new boolean[]{file("hub_opt_audio").exists()}, (d, i, on) -> {
+                  .setMultiChoiceItems(new String[]{"Chạy ngầm tối đa (âm thanh im lặng)", "Ẩn app: game vẽ 5 hình/giây"},
+                      new boolean[]{file("hub_opt_audio").exists(), !file("hub_nosave").exists()}, (d, i, on) -> {
+                        if (i == 1) {
+                          if (on) file("hub_nosave").delete(); else Tabs.write(this, "hub_nosave", "1");
+                          return;
+                        }
                         if (on) Tabs.write(this, "hub_opt_audio", "1"); else file("hub_opt_audio").delete();
                         for (int t = 1; t <= 24; t++) if (pid(t) != 0) keep(t, true);
                       })
@@ -639,7 +702,7 @@ jobs:
                         Uri.parse("package:" + getPackageName())));
                   })
                   .setNegativeButton("Kích thước màn hình", (d, w) -> sizes())
-                  .setPositiveButton("Đóng", null).show();
+                  .setPositiveButton("Số hình/giây", (d, w) -> speed()).show();
             }
             void sizes() {
               final String[] list = {"240 x 320", "352 x 416", "320 x 240", "480 x 800"};
@@ -673,6 +736,7 @@ jobs:
             }
             void stop(int tab) {
               keep(tab, false);
+              file("hub_alive_T" + tab).delete();
               int p = pid(tab);
               if (p != 0) android.os.Process.killProcess(p);
               draw();
@@ -742,7 +806,7 @@ jobs:
                     new NotificationChannel("hub", "Treo game", NotificationManager.IMPORTANCE_LOW));
                 b = new Notification.Builder(this, "hub");
               } else b = new Notification.Builder(this);
-              Notification n = b.setContentTitle("J2ME Hub đang treo game").setSmallIcon(android.R.drawable.ic_media_play).build();
+              Notification n = b.setContentTitle("MultiJar đang treo game").setSmallIcon(android.R.drawable.ic_media_play).build();
               if (Build.VERSION.SDK_INT >= 34) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
               else startForeground(7, n);
               wake = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hub:keep");
@@ -751,13 +815,27 @@ jobs:
                   .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "hub:wifi");
               wifi.acquire();
             }
+            void dead(int tab) {
+              java.io.File f = new java.io.File(getFilesDir(), "hub_alive_T" + tab);
+              if (!f.delete()) return; // ban tu bam dung
+              NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+              Notification.Builder b;
+              if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(new NotificationChannel("hubdead", "Tab bị tắt", NotificationManager.IMPORTANCE_HIGH));
+                b = new Notification.Builder(this, "hubdead");
+              } else b = new Notification.Builder(this);
+              PendingIntent open = PendingIntent.getActivity(this, tab, new Intent(this, HubActivity.class),
+                  PendingIntent.FLAG_IMMUTABLE);
+              nm.notify(100 + tab, b.setContentTitle("Tab " + tab + " đã tắt").setContentText("Bấm để mở MultiJar")
+                  .setSmallIcon(android.R.drawable.stat_notify_error).setContentIntent(open).setAutoCancel(true).build());
+            }
             @Override public int onStartCommand(Intent i, int f, int id) {
               if (i != null) {
                 int tab = i.getIntExtra("tab", 1);
                 if (i.getBooleanExtra("on", false) && !bound.containsKey(tab)) try {
                   ServiceConnection c = new ServiceConnection() {
                     public void onServiceConnected(ComponentName n, IBinder s) {}
-                    public void onServiceDisconnected(ComponentName n) {}
+                    public void onServiceDisconnected(ComponentName n) { dead(tab); }
                   };
                   bindService(new Intent(this, Class.forName("hub.Keep$S" + tab)), c, BIND_AUTO_CREATE | BIND_IMPORTANT | BIND_ABOVE_CLIENT);
                   bound.put(tab, c);
