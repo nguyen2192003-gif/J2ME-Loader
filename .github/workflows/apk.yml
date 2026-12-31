@@ -447,6 +447,13 @@ jobs:
             }
             public static class Tab extends MicroActivity {
               private static boolean started;
+              @Override public void onStop() {
+                super.onStop();
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                  Runtime.getRuntime().gc();
+                  System.runFinalization();
+                }, 3000);
+              }
               @Override public void finish() {
                 Why.note("CO LENH DONG GAME (finish)");
                 super.finish();
@@ -743,6 +750,15 @@ jobs:
               button(a, "🌐", false, () -> proxy(tab));
               button(a, "☰", false, () -> menu(tab));
             }
+            @Override protected void onStop() {
+              super.onStop();
+              pics.clear();
+              stamps.clear();
+              setContentView(new android.view.View(this));
+              getWindow().setBackgroundDrawable(null);
+              state = "";
+              System.gc();
+            }
             void about() {
               StringBuilder s = new StringBuilder();
               if (Build.VERSION.SDK_INT >= 30) {
@@ -766,6 +782,19 @@ jobs:
                 for (String line; (line = in.readLine()) != null; ) own.append(line).append('\n');
               } catch (java.io.IOException e) { own.append("(chưa có)\n"); }
               s.insert(0, "APP TỰ TẮT:\n" + own.substring(Math.max(0, own.length() - 1500)) + "\nHỆ THỐNG GHI NHẬN:\n");
+              StringBuilder mem = new StringBuilder("RAM (MB): java / native / đồ họa / mã / khác\n");
+              for (ActivityManager.RunningAppProcessInfo pr : ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getRunningAppProcesses()) {
+                Debug.MemoryInfo i = ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getProcessMemoryInfo(new int[]{pr.pid})[0];
+                int k = pr.processName.indexOf(':');
+                mem.append(k < 0 ? "lưới" : pr.processName.substring(k + 1)).append(" ").append(i.getTotalPss() / 1024).append(": ");
+                for (String n : new String[]{"java-heap", "native-heap", "graphics", "code", "private-other"}) {
+                  String v = i.getMemoryStat("summary." + n);
+                  mem.append(v == null ? 0 : Integer.parseInt(v) / 1024).append(" / ");
+                }
+                mem.setLength(mem.length() - 3);
+                mem.append('\n');
+              }
+              s.insert(0, mem.append('\n').toString());
               new AlertDialog.Builder(this).setTitle("Nhật ký tab bị tắt")
                   .setMessage((s.length() == 0 ? "Chưa có dữ liệu." : s.toString())
                       + "\nMáy: " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
