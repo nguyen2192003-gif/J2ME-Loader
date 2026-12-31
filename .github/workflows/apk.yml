@@ -52,6 +52,16 @@ jobs:
           s = s[:end] + 'public static String[] listRecordStores()' + h.group(1) + '{ return hub.Net.mine(listRecordStoresAll()); }\n' + s[end:]
           rs.write_text(s)
           print('rms', a)
+          kills = 0
+          for f in (root/'java').rglob('*.java'):
+              s = f.read_text()
+              new, a = re.subn(r'(?:android\.os\.)?\bProcess\.killProcess\(', 'hub.Why.kill(', s)
+              new, b = re.subn(r'\bSystem\.exit\(', 'hub.Why.exit(', new)
+              if a + b:
+                  f.write_text(new)
+                  kills += a + b
+                  print('self-kill', f.name, a, b)
+          print('self-kill total', kills)
           m = root/'AndroidManifest.xml'
           x = m.read_text()
           x, lm = re.subn(r'\s+android:launchMode="[^"]*"', '', x)
@@ -237,6 +247,36 @@ jobs:
               File tmp = new File(file.getPath() + ".tmp");
               try (FileOutputStream o = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.JPEG, 70, o); }
               tmp.renameTo(file);
+            }
+          }
+          EOF
+          cat > app/src/main/java/hub/Why.java <<'EOF'
+          package hub;
+          import android.content.Context;
+          import java.io.*;
+
+          /** Ghi lai noi nao trong app tu tat tien trinh. */
+          public final class Why {
+            static void note(String what) {
+              try {
+                Context c = (Context) Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null);
+                StringBuilder s = new StringBuilder();
+                s.append(android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis())).append(' ')
+                    .append(Shot.file == null ? "?" : Shot.file.getName().replace("hub_shot_", "")).append(' ').append(what);
+                StackTraceElement[] st = new Throwable().getStackTrace();
+                for (int i = 2; i < Math.min(st.length, 7); i++)
+                  s.append("\n  ").append(st[i].getClassName().replaceAll(".*\\.", "")).append('.')
+                      .append(st[i].getMethodName()).append(':').append(st[i].getLineNumber());
+                try (FileWriter w = new FileWriter(new File(c.getFilesDir(), "hub_why"), true)) { w.write(s.append('\n').toString()); }
+              } catch (Exception e) { android.util.Log.w("hub", e); }
+            }
+            public static void kill(int pid) {
+              if (pid == android.os.Process.myPid()) note("TU TAT (kill)");
+              android.os.Process.killProcess(pid);
+            }
+            public static void exit(int code) {
+              note("TU TAT (exit " + code + ")");
+              System.exit(code);
             }
           }
           EOF
@@ -537,7 +577,7 @@ jobs:
             void about() {
               StringBuilder s = new StringBuilder();
               if (Build.VERSION.SDK_INT >= 30) {
-                String[] why = {"không rõ", "game tự thoát", "bị hệ thống kill (signal)", "thiếu RAM", "lỗi Java", "lỗi native",
+                String[] why = {"không rõ", "game tự thoát", "bị kill (signal)", "thiếu RAM", "lỗi Java", "lỗi native",
                     "treo (ANR)", "lỗi khởi tạo", "đổi quyền", "dùng quá tài nguyên", "bạn/hệ thống yêu cầu tắt", "user bị dừng",
                     "tiến trình phụ thuộc chết", "lý do khác", "bị đóng băng"};
                 int count = 0;
@@ -552,6 +592,11 @@ jobs:
                       .append(e.getDescription() == null ? "" : e.getDescription()).append("\n\n");
                 }
               }
+              StringBuilder own = new StringBuilder();
+              try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader(file("hub_why")))) {
+                for (String line; (line = in.readLine()) != null; ) own.append(line).append('\n');
+              } catch (java.io.IOException e) { own.append("(chưa có)\n"); }
+              s.insert(0, "APP TỰ TẮT:\n" + own.substring(Math.max(0, own.length() - 1500)) + "\nHỆ THỐNG GHI NHẬN:\n");
               new AlertDialog.Builder(this).setTitle("Nhật ký tab bị tắt")
                   .setMessage((s.length() == 0 ? "Chưa có dữ liệu." : s.toString())
                       + "\nMáy: " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
