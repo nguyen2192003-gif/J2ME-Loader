@@ -1,3 +1,4 @@
+
 name: APK
 on: [push, workflow_dispatch]
 jobs:
@@ -68,7 +69,7 @@ jobs:
           print('launchMode removed', lm)
           tag = re.search(r'<activity\b[^>]*?MicroActivity"[^>]*?>', x, re.S).group(0).rstrip('>').rstrip('/')
           tag = re.sub(r'\s+android:(name|process|launchMode|taskAffinity)="[^"]*"', '', tag)
-          add = ''.join(f'{tag} android:name="hub.Tabs$T{i}" android:process=":tab{i}"/>\n' for i in range(1, 25))
+          add = ''.join(f'{tag} android:name="hub.Tabs$T{i}" android:process=":tab{i}" android:taskAffinity="hub.tab{i}" android:launchMode="singleTask" android:excludeFromRecents="true"/>\n' for i in range(1, 25))
           add += ''.join(f'<service android:name="hub.Keep$S{i}" android:process=":tab{i}" android:exported="false"/>\n' for i in range(1, 25))
           add += '<service android:name="hub.Keep" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User started emulator sessions"/></service>\n'
           perms = ''.join(f'<uses-permission android:name="android.permission.{n}"/>\n' for n in ['FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'])
@@ -307,14 +308,22 @@ jobs:
               } catch (Exception e) { throw new RuntimeException(e); }
             }
             public static class Tab extends MicroActivity {
+              private static boolean started;
+              @Override public void onDestroy() {
+                Why.note("MAN HINH GAME BI HUY, finishing=" + isFinishing());
+                super.onDestroy();
+              }
               @Override public void onCreate(Bundle b) {
                 String name = getClass().getSimpleName();
+                if (started) Why.note("MAN HINH GAME BI TAO LAI");
+                started = true;
                 write(this, "hub_alive_" + name, String.valueOf(android.os.Process.myPid()));
                 if (getIntent().getBooleanExtra("hub_back", false)) {
                   getIntent().removeExtra("hub_back");
                   new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> startActivity(
                       new Intent(this, HubActivity.class).addFlags(
-                          Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION)), 4000);
+                          Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                          | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION)), 4000);
                 }
                 write(this, "hub_" + name, getIntent().toUri(0));
                 Net.file = new File(getFilesDir(), "hub_proxy_" + name);
@@ -323,7 +332,8 @@ jobs:
                 android.widget.Button g = new android.widget.Button(this);
                 g.setText("▦"); g.setAlpha(0.6f);
                 g.setOnClickListener(v -> startActivity(new Intent(this, HubActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION)));
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                          | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION)));
                 android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(130, 130, android.view.Gravity.END);
                 lp.topMargin = 250;
                 addContentView(g, lp);
@@ -699,7 +709,7 @@ jobs:
                   Intent i = Intent.parseUri(saved, 0);
                   i.setClassName(this, "hub.Tabs$T" + tab);
                   if (back) i.putExtra("hub_back", true);
-                  i.setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                  i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
                   startActivity(i);
                   return;
                 }
